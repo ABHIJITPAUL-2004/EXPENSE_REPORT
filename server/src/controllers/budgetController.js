@@ -44,7 +44,7 @@ async function listBudgetSummaries(userId, month) {
     {
       $group: {
         _id: '$category',
-        spentMinor: { $sum: { $toDecimal: '$amountMinor' } },
+        spentMinor: { $sum: { $toDecimal: { $toLong: '$amountMinor' } } },
       },
     },
   ]);

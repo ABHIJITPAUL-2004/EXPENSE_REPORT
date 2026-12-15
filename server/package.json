@@ -8,7 +8,8 @@
     "start": "node src/server.js",
     "test:transactions": "node scripts/test-transactions.js",
     "test:dashboard": "node scripts/test-dashboard.js",
-    "test:budgets": "node scripts/test-budgets.js"
+    "test:budgets": "node scripts/test-budgets.js",
+    "test:reports": "node scripts/test-reports.js"
   },
   "dependencies": {
     "bcrypt": "^6.0.0",

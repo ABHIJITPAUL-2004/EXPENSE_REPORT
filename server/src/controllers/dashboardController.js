@@ -33,7 +33,7 @@ export async function getDashboardSummary(request, response) {
                 $sum: {
                   $cond: [
                     { $eq: ['$type', 'income'] },
-                    { $toDecimal: '$amountMinor' },
+                    { $toDecimal: { $toLong: '$amountMinor' } },
                     { $toDecimal: 0 },
                   ],
                 },
@@ -42,7 +42,7 @@ export async function getDashboardSummary(request, response) {
                 $sum: {
                   $cond: [
                     { $eq: ['$type', 'expense'] },
-                    { $toDecimal: '$amountMinor' },
+                    { $toDecimal: { $toLong: '$amountMinor' } },
                     { $toDecimal: 0 },
                   ],
                 },
@@ -56,7 +56,7 @@ export async function getDashboardSummary(request, response) {
           {
             $group: {
               _id: '$category',
-              amountMinor: { $sum: { $toDecimal: '$amountMinor' } },
+              amountMinor: { $sum: { $toDecimal: { $toLong: '$amountMinor' } } },
               transactionCount: { $sum: 1 },
             },
           },

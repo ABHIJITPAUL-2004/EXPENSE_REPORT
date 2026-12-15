@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import AuthPage from './components/AuthPage.jsx';
 import BudgetPage from './components/BudgetPage.jsx';
 import DashboardPage from './components/DashboardPage.jsx';
+import ReportsPage from './components/ReportsPage.jsx';
 import TransactionsPage from './components/TransactionsPage.jsx';
 import { getCurrentUser } from './services/authApi.js';
 
@@ -64,5 +65,6 @@ export default function App() {
 
   if (activePage === 'transactions') return <TransactionsPage {...pageProps} />;
   if (activePage === 'budgets') return <BudgetPage {...pageProps} />;
+  if (activePage === 'reports') return <ReportsPage {...pageProps} />;
   return <DashboardPage {...pageProps} />;
 }

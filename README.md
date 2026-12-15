@@ -4,7 +4,7 @@ FinTrack is a local personal finance management project built with React, Expres
 
 ## Current milestone
 
-Authentication, user management, transaction management, a monthly dashboard, and monthly category budgets are implemented. Budget limits are tracked against each user's actual expenses for the selected UTC month. Financial reports are not implemented.
+Authentication, user management, transaction management, a monthly dashboard, monthly category budgets, and date-filtered financial reports are implemented. Budget limits are tracked against each user's actual expenses for the selected UTC month.
 
 ## Requirements
 
@@ -88,6 +88,7 @@ Open <http://localhost:5173>. The API listens at <http://127.0.0.1:5000>.
 | POST | `/api/budgets` | Create a monthly category spending limit |
 | PATCH | `/api/budgets/:budgetId` | Update an owned budget limit |
 | DELETE | `/api/budgets/:budgetId` | Delete an owned budget |
+| GET | `/api/reports/summary?fromDate=YYYY-MM-DD&toDate=YYYY-MM-DD` | Get the authenticated user's financial report |
 
 Registration and login accept JSON. Registration requires `name`, `email`, and `password`; login requires `email` and `password`. Authenticated requests send `Authorization: Bearer <token>`. Email is trimmed and lowercased. Passwords are stored as bcrypt hashes. Access tokens use HS256, include issuer/audience checks, and expire after the configured interval.
 
@@ -97,11 +98,15 @@ The dashboard summary endpoint requires a bearer token. `month` is optional, def
 
 Budget endpoints require a bearer token. Listing accepts an optional `month` query in `YYYY-MM` format and defaults to the current UTC month. Create a budget with `{ "month": "YYYY-MM", "category": "Food & Dining", "amountMinor": 25000 }`. Limits are unique by user, month, and expense category; amounts are positive integer minor units. Listing returns each limit, monthly expense total, and signed remaining amount as exact integer strings. A negative remaining amount indicates overspending. Month boundaries use UTC and the server derives ownership only from the JWT.
 
+The reports endpoint requires a bearer token. Provide both `fromDate` and `toDate` as valid `YYYY-MM-DD` dates, or omit both to use the current UTC month through today. Date bounds are inclusive and the selected range is limited to ten years. The response includes exact minor-unit income, expense, and net totals; expense totals by category; and a cash-flow trend grouped by UTC day for a single month or by month for a wider range, including zero-value periods between transactions. The API scopes the report to the authenticated user's transactions.
+
 ## Postman collection
 
 From the repository root, run `node server/scripts/generate-postman-environment.js`. It reads the server's local JWT secret and writes `postman/FinTrack Local.postman_environment.json`, containing an already-expired test token but never the secret. The generated file is ignored by Git. Import that file and `postman/FinTrack Authentication.postman_collection.json` into Postman, select the `FinTrack Local` environment, and run the collection from top to bottom. Do not export or share the generated environment.
 
 After running the authentication collection, run `postman/FinTrack Budgets.postman_collection.json` using the same environment. It exercises authenticated budget creation, duplicate and invalid requests, listing, user isolation, updating, cross-user rejection, and deletion.
+
+Run `postman/FinTrack Reports.postman_collection.json` using the same fresh environment for date-filtered report and user-isolation API checks.
 
 The collection checks registration, duplicate and invalid registration, login, incorrect credentials, missing/invalid/expired tokens, profile retrieval, password-hash omission, and user isolation. It creates two synthetic `example.com` users per run.
 
@@ -128,6 +133,14 @@ npm run test:budgets
 ```
 
 The budget checks cover validation, duplicate limits, UTC expense aggregation, over-budget balances, user isolation, CRUD ownership, and MongoDB persistence. Cleanup is scoped to the synthetic test users and their generated records.
+
+Run the report aggregation integration checks from `server/` while the API and MongoDB are running:
+
+```powershell
+npm run test:reports
+```
+
+The report checks cover authentication, date validation and inclusivity, UTC day/month grouping, exact large integer totals, category aggregation, empty ranges, user isolation, and MongoDB persistence. Cleanup is limited to the synthetic users and transactions created by the script.
 
 ## MongoDB verification
 

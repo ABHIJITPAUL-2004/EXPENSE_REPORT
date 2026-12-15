@@ -55,10 +55,10 @@ function budgetPath(monthValue = month) {
   return `/budgets?month=${encodeURIComponent(monthValue)}`;
 }
 
-async function createExpense(token, amountMinor, date, type = 'expense') {
+async function createExpense(token, amountMinor, date, type = 'expense', category = 'Food & Dining') {
   const result = await request('POST', '/transactions', {
     token,
-    body: { type, amountMinor, category: 'Food & Dining', date, description: 'Synthetic budget fixture' },
+    body: { type, amountMinor, category, date, description: 'Synthetic budget fixture' },
   });
   assert.equal(result.response.status, 201, 'fixture transaction should be created');
 }
@@ -126,6 +126,12 @@ try {
   });
   check('Allow another category budget in the same month', transportBudget.response.status === 201);
 
+  const healthcareBudget = await request('POST', '/budgets', {
+    token: primary.token,
+    body: { month, category: 'Healthcare', amountMinor: 1 },
+  });
+  check('Create a budget used to verify large amount precision', healthcareBudget.response.status === 201);
+
   const otherUserBudget = await request('POST', '/budgets', {
     token: secondary.token,
     body: { month, category: 'Food & Dining', amountMinor: 2000 },
@@ -137,17 +143,21 @@ try {
   await createExpense(primary.token, 90000, previousMonthEnd);
   await createExpense(primary.token, 80000, nextMonthStart);
   await createExpense(primary.token, 70000, today.toISOString().slice(0, 10), 'income');
+  await createExpense(primary.token, Number.MAX_SAFE_INTEGER, monthStart, 'expense', 'Healthcare');
   await createExpense(secondary.token, 900, monthStart);
 
   result = await request('GET', budgetPath(), { token: primary.token });
   const primaryFood = result.payload.budgets.find((budget) => budget.category === 'Food & Dining');
   const primaryTransport = result.payload.budgets.find((budget) => budget.category === 'Transportation');
+  const primaryHealthcare = result.payload.budgets.find((budget) => budget.category === 'Healthcare');
   check('Track only owned expenses inside the selected UTC month', result.response.status === 200
     && result.payload.month === month
     && primaryFood?.spentMinor === '4750'
     && primaryFood?.remainingMinor === '7250'
     && primaryTransport?.spentMinor === '0'
-    && primaryTransport?.remainingMinor === '5000');
+    && primaryTransport?.remainingMinor === '5000'
+    && primaryHealthcare?.spentMinor === '9007199254740991'
+    && primaryHealthcare?.remainingMinor === '-9007199254740990');
 
   result = await request('GET', budgetPath(), { token: secondary.token });
   check('Budget data is isolated by authenticated user', result.payload.budgets.length === 1
@@ -195,7 +205,7 @@ try {
   check('Return not found when deleting an absent budget', result.response.status === 404);
 
   const persistedBudgetCount = await Budget.countDocuments({ userId: primary.user.id });
-  check('Budget changes persist in MongoDB', persistedBudgetCount === 1);
+  check('Budget changes persist in MongoDB', persistedBudgetCount === 2);
 
   console.log(`Budget integration checks passed: ${checks.length}/${checks.length}.`);
 } catch (error) {

@@ -135,6 +135,7 @@ export default function TransactionsPage({ token, user, onSignOut, onNavigate })
           <button className="nav-button" type="button" onClick={() => onNavigate('dashboard')}>Dashboard</button>
           <button className="nav-button nav-button--active" type="button" aria-current="page">Transactions</button>
           <button className="nav-button" type="button" onClick={() => onNavigate('budgets')}>Budgets</button>
+          <button className="nav-button" type="button" onClick={() => onNavigate('reports')}>Reports</button>
         </nav>
         <div className="topbar-account">
           <span className="account-name">{user.name}</span>

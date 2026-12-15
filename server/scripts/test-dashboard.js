@@ -80,6 +80,7 @@ try {
 
   const transactions = [
     { type: 'income', amountMinor: 100000, category: 'Salary', date: monthStart, description: 'Month start income' },
+    { type: 'income', amountMinor: Number.MAX_SAFE_INTEGER, category: 'Freelance', date: monthStart, description: 'Large integer income' },
     { type: 'expense', amountMinor: 1200, category: 'Food & Dining', date: today.toISOString().slice(0, 10), description: 'Food expense' },
     { type: 'expense', amountMinor: 3400, category: 'Transportation', date: monthEnd, description: 'Month end expense' },
     { type: 'income', amountMinor: 99000, category: 'Freelance', date: previousMonthEnd, description: 'Previous month income' },
@@ -92,13 +93,13 @@ try {
 
   result = await request('GET', dashboardPath(month), { token: primary.token });
   check(
-    'Monthly income, expenses, net, and count use calendar-month boundaries',
+    'Monthly totals preserve large integer precision and calendar-month boundaries',
     result.response.status === 200
       && result.payload.month === month
-      && result.payload.totals.incomeMinor === '100000'
+      && result.payload.totals.incomeMinor === '9007199254840991'
       && result.payload.totals.expenseMinor === '4600'
-      && result.payload.totals.netMinor === '95400'
-      && result.payload.totals.transactionCount === 3,
+      && result.payload.totals.netMinor === '9007199254836391'
+      && result.payload.totals.transactionCount === 4,
   );
   check(
     'Category expense totals are grouped and sorted',
@@ -109,13 +110,13 @@ try {
   );
   check(
     'Recent transactions include the previous month and omit owner IDs',
-    result.payload.recentTransactions.length === 4
+    result.payload.recentTransactions.length === 5
       && result.payload.recentTransactions.some((transaction) => transaction.description === 'Previous month income')
       && result.payload.recentTransactions.every((transaction) => !Object.hasOwn(transaction, 'userId')),
   );
 
   const persistedCount = await Transaction.countDocuments({ userId: primary.user.id });
-  check('Dashboard source transactions persisted in MongoDB', persistedCount === 4);
+  check('Dashboard source transactions persisted in MongoDB', persistedCount === 5);
 
   result = await request('GET', '/dashboard/summary', { token: primary.token });
   check('Month defaults to the current UTC month', result.response.status === 200 && result.payload.month === month);
@@ -143,7 +144,7 @@ try {
     'Dashboard summary is isolated by authenticated user',
     otherUserSummary.payload.totals.incomeMinor === '777700'
       && otherUserSummary.payload.totals.expenseMinor === '0'
-      && primarySummary.payload.totals.incomeMinor === '100000'
+      && primarySummary.payload.totals.incomeMinor === '9007199254840991'
       && !primarySummary.payload.recentTransactions.some((transaction) => transaction.description === 'Other user income'),
   );
 

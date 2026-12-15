@@ -1,0 +1,43 @@
+{
+  "info": {
+    "_postman_id": "a2a29cad-4a37-49df-aa66-33e28b87112d",
+    "name": "FinTrack Reports",
+    "description": "Date-filtered financial summaries and user-scoped analytics. Run FinTrack Authentication first to create fresh primaryToken and secondaryToken values in the selected environment.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "const today = new Date().toISOString().slice(0, 10);",
+          "pm.environment.set('reportToDate', today);",
+          "pm.environment.set('reportFromDate', `${today.slice(0, 7)}-01`);"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "01 - Require authentication",
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Missing report token is rejected', function () { pm.response.to.have.status(401); });"] } }],
+      "request": { "method": "GET", "url": "{{baseUrl}}/reports/summary?fromDate={{reportFromDate}}&toDate={{reportToDate}}" }
+    },
+    {
+      "name": "02 - Reject incomplete date range",
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Both date bounds are required together', function () { pm.response.to.have.status(400); });"] } }],
+      "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{primaryToken}}" }], "url": "{{baseUrl}}/reports/summary?fromDate={{reportFromDate}}" }
+    },
+    {
+      "name": "03 - Retrieve primary user's report",
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Report returns range and financial summary', function () {", "  pm.response.to.have.status(200);", "  const body = pm.response.json();", "  pm.expect(body.period.fromDate).to.eql(pm.environment.get('reportFromDate'));", "  pm.expect(body.period.toDate).to.eql(pm.environment.get('reportToDate'));", "  pm.expect(body.totals.incomeMinor).to.be.a('string');", "  pm.expect(body.totals.expenseMinor).to.be.a('string');", "  pm.expect(body.categoryExpenses).to.be.an('array');", "  pm.expect(body.trend.periods).to.be.an('array');", "});"] } }],
+      "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{primaryToken}}" }], "url": "{{baseUrl}}/reports/summary?fromDate={{reportFromDate}}&toDate={{reportToDate}}" }
+    },
+    {
+      "name": "04 - Enforce report user isolation",
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Fresh second user has no primary-user report totals', function () {", "  pm.response.to.have.status(200);", "  const body = pm.response.json();", "  pm.expect(body.totals.incomeMinor).to.eql('0');", "  pm.expect(body.totals.expenseMinor).to.eql('0');", "  pm.expect(body.categoryExpenses).to.be.empty;", "});"] } }],
+      "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{secondaryToken}}" }], "url": "{{baseUrl}}/reports/summary?fromDate={{reportFromDate}}&toDate={{reportToDate}}" }
+    }
+  ]
+}

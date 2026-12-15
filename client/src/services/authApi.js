@@ -96,3 +96,8 @@ export function updateBudget(token, budgetId, values) {
 export function deleteBudget(token, budgetId) {
   return request(`/budgets/${encodeURIComponent(budgetId)}`, { token, method: 'DELETE' });
 }
+
+export function getReportSummary(token, fromDate, toDate) {
+  const query = new URLSearchParams({ fromDate, toDate });
+  return request(`/reports/summary?${query.toString()}`, { token });
+}
