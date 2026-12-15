@@ -69,10 +69,22 @@ try {
 
   result = await request('POST', '/transactions', {
     token: primary.token,
+    body: { type: 'income', amountMinor: 5000, category: 'Food & Dining', date: today },
+  });
+  check('Reject expense category for income', result.response.status === 400);
+
+  result = await request('POST', '/transactions', {
+    token: primary.token,
     body: { type: 'expense', amountMinor: 2599, category: 'Food & Dining', date: yesterday, description: 'Lunch' },
   });
   check('Create expense', result.response.status === 201 && result.payload.transaction.type === 'expense');
   const expenseId = result.payload.transaction.id;
+
+  result = await request('POST', '/transactions', {
+    token: primary.token,
+    body: { type: 'expense', amountMinor: 5000, category: 'Investment', date: today },
+  });
+  check('Reject income source for expense', result.response.status === 400);
 
   result = await request('POST', '/transactions', {
     token: primary.token,
@@ -127,6 +139,24 @@ try {
     body: { amountMinor: 130000, description: 'Updated monthly pay' },
   });
   check('Update owned transaction', result.response.status === 200 && result.payload.transaction.amountMinor === 130000);
+
+  result = await request('PATCH', `/transactions/${incomeId}`, {
+    token: primary.token,
+    body: { category: 'Food & Dining' },
+  });
+  check('Reject incompatible category on partial update', result.response.status === 400);
+
+  result = await request('PATCH', `/transactions/${incomeId}`, {
+    token: primary.token,
+    body: { type: 'expense' },
+  });
+  check('Reject incompatible type on partial update', result.response.status === 400);
+
+  result = await request('PATCH', `/transactions/${incomeId}`, {
+    token: primary.token,
+    body: { category: 'Investment' },
+  });
+  check('Allow an income source category', result.response.status === 200 && result.payload.transaction.category === 'Investment');
 
   result = await request('PATCH', `/transactions/${incomeId}`, {
     token: primary.token,

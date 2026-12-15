@@ -5,7 +5,7 @@ import {
   listTransactions,
   updateTransaction,
 } from '../services/authApi.js';
-import { transactionCategories } from '../constants/categories.js';
+import { expenseCategories, incomeCategories, transactionCategories } from '../constants/categories.js';
 import { formatMinorUnits, minorUnitsToInputString, parseMinorUnits } from '../utils/money.js';
 
 function localDate() {
@@ -16,6 +16,10 @@ function localDate() {
 
 function emptyForm() {
   return { type: 'expense', amount: '', category: 'Food & Dining', date: localDate(), description: '' };
+}
+
+function categoriesForType(type) {
+  return type === 'income' ? incomeCategories : expenseCategories;
 }
 
 export default function TransactionsPage({ token, user, onSignOut, onNavigate }) {
@@ -53,16 +57,28 @@ export default function TransactionsPage({ token, user, onSignOut, onNavigate })
     setForm((current) => ({ ...current, [field]: value }));
   }
 
+  function updateType(type) {
+    setForm((current) => {
+      const categories = categoriesForType(type);
+      return {
+        ...current,
+        type,
+        category: categories.includes(current.category) ? current.category : categories[0],
+      };
+    });
+  }
+
   function updateFilter(field, value) {
     setFilters((current) => ({ ...current, [field]: value }));
   }
 
   function startEditing(transaction) {
     setEditingId(transaction.id);
+    const categories = categoriesForType(transaction.type);
     setForm({
       type: transaction.type,
       amount: minorUnitsToInputString(transaction.amountMinor),
-      category: transaction.category,
+      category: categories.includes(transaction.category) ? transaction.category : categories[0],
       date: transaction.date,
       description: transaction.description,
     });
@@ -160,7 +176,7 @@ export default function TransactionsPage({ token, user, onSignOut, onNavigate })
         <form className="transaction-form" onSubmit={handleSubmit}>
           <label className="form-field">
             <span>Type</span>
-            <select value={form.type} onChange={(event) => updateForm('type', event.target.value)}>
+            <select value={form.type} onChange={(event) => updateType(event.target.value)}>
               <option value="expense">Expense</option>
               <option value="income">Income</option>
             </select>
@@ -179,9 +195,9 @@ export default function TransactionsPage({ token, user, onSignOut, onNavigate })
             />
           </label>
           <label className="form-field">
-            <span>Category</span>
+            <span>{form.type === 'income' ? 'Income source' : 'Expense category'}</span>
             <select value={form.category} onChange={(event) => updateForm('category', event.target.value)}>
-              {transactionCategories.map((category) => <option key={category} value={category}>{category}</option>)}
+              {categoriesForType(form.type).map((category) => <option key={category} value={category}>{category}</option>)}
             </select>
           </label>
           <label className="form-field">

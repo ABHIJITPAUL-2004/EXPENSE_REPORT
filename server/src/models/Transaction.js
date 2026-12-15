@@ -16,9 +16,24 @@ export const transactionCategories = [
   'Other',
 ];
 
-export const expenseCategories = transactionCategories.filter(
-  (category) => !['Salary', 'Freelance', 'Investment'].includes(category),
-);
+export const incomeCategories = ['Salary', 'Freelance', 'Investment', 'Gifts', 'Other'];
+
+export const expenseCategories = [
+  'Food & Dining',
+  'Transportation',
+  'Housing',
+  'Utilities',
+  'Healthcare',
+  'Shopping',
+  'Entertainment',
+  'Education',
+  'Gifts',
+  'Other',
+];
+
+export function isCategoryValidForType(type, category) {
+  return (type === 'income' ? incomeCategories : expenseCategories).includes(category);
+}
 
 const transactionSchema = new mongoose.Schema(
   {

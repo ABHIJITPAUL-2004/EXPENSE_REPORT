@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { transactionCategories } from '../models/Transaction.js';
+import { isCategoryValidForType, transactionCategories } from '../models/Transaction.js';
 
 export const dateOnlySchema = z
   .string()
@@ -20,13 +20,23 @@ const transactionFields = {
 export const createTransactionSchema = z
   .object(transactionFields)
   .strict()
+  .superRefine(({ type, category }, context) => {
+    if (!isCategoryValidForType(type, category)) {
+      context.addIssue({ code: 'custom', path: ['category'], message: `Choose a category available for ${type}.` });
+    }
+  })
   .transform((value) => ({ ...value, description: value.description ?? '' }));
 
 export const updateTransactionSchema = z
   .object(transactionFields)
   .partial()
   .strict()
-  .refine((value) => Object.keys(value).length > 0, 'Provide at least one field to update.');
+  .refine((value) => Object.keys(value).length > 0, 'Provide at least one field to update.')
+  .superRefine(({ type, category }, context) => {
+    if (type && category && !isCategoryValidForType(type, category)) {
+      context.addIssue({ code: 'custom', path: ['category'], message: `Choose a category available for ${type}.` });
+    }
+  });
 
 export const transactionFilterSchema = z
   .object({

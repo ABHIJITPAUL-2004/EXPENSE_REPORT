@@ -1,4 +1,4 @@
-import Transaction from '../models/Transaction.js';
+import Transaction, { isCategoryValidForType } from '../models/Transaction.js';
 import { HttpError } from '../utils/httpError.js';
 
 function serializeTransaction(transaction) {
@@ -55,6 +55,20 @@ export async function updateTransaction(request, response) {
   validateTransactionId(request.params.transactionId);
   const update = { ...request.validatedBody };
   if (update.date) update.date = transactionDate(update.date);
+
+  if (request.validatedBody.type || request.validatedBody.category) {
+    const current = await Transaction.findOne({
+      _id: request.params.transactionId,
+      userId: request.auth.userId,
+    }).lean();
+    if (!current) throw new HttpError(404, 'TRANSACTION_NOT_FOUND', 'Transaction not found.');
+
+    const type = request.validatedBody.type || current.type;
+    const category = request.validatedBody.category || current.category;
+    if (!isCategoryValidForType(type, category)) {
+      throw new HttpError(400, 'INVALID_CATEGORY_FOR_TYPE', `Choose a category available for ${type}.`);
+    }
+  }
 
   const transaction = await Transaction.findOneAndUpdate(
     { _id: request.params.transactionId, userId: request.auth.userId },

@@ -1,4 +1,4 @@
-export const transactionCategories = [
+export const expenseCategories = [
   'Food & Dining',
   'Transportation',
   'Housing',
@@ -7,6 +7,11 @@ export const transactionCategories = [
   'Shopping',
   'Entertainment',
   'Education',
+  'Gifts',
+  'Other',
+];
+
+export const incomeCategories = [
   'Salary',
   'Freelance',
   'Investment',
@@ -14,6 +19,4 @@ export const transactionCategories = [
   'Other',
 ];
 
-export const expenseCategories = transactionCategories.filter(
-  (category) => !['Salary', 'Freelance', 'Investment'].includes(category),
-);
+export const transactionCategories = [...new Set([...expenseCategories, ...incomeCategories])];

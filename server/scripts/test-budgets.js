@@ -15,6 +15,8 @@ const today = new Date();
 const year = today.getUTCFullYear();
 const monthNumber = today.getUTCMonth();
 const month = `${year}-${String(monthNumber + 1).padStart(2, '0')}`;
+const previousMonth = new Date(Date.UTC(year, monthNumber, 0)).toISOString().slice(0, 7);
+const nextMonth = new Date(Date.UTC(year, monthNumber + 1, 1)).toISOString().slice(0, 7);
 const monthStart = `${month}-01`;
 const monthEnd = new Date(Date.UTC(year, monthNumber + 1, 0)).toISOString().slice(0, 10);
 const previousMonthEnd = new Date(Date.UTC(year, monthNumber, 0)).toISOString().slice(0, 10);
@@ -83,6 +85,25 @@ try {
 
   result = await request('POST', '/budgets', {
     token: primary.token,
+    body: { month: previousMonth, category: 'Food & Dining', amountMinor: 12000 },
+  });
+  check('Reject creation of a budget for a past month', result.response.status === 400);
+
+  const futureBudget = await request('POST', '/budgets', {
+    token: primary.token,
+    body: { month: nextMonth, category: 'Food & Dining', amountMinor: 1200000 },
+  });
+  check('Create a budget for a future month', futureBudget.response.status === 201
+    && futureBudget.payload.budget.month === nextMonth);
+
+  result = await request('GET', budgetPath(nextMonth), { token: primary.token });
+  check('List budgets for a selected future month', result.response.status === 200
+    && result.payload.month === nextMonth
+    && result.payload.budgets.length === 1
+    && result.payload.budgets[0].amountMinor === '1200000');
+
+  result = await request('POST', '/budgets', {
+    token: primary.token,
     body: { month, category: 'Food & Dining', amountMinor: 12000, userId: secondary.user.id },
   });
   check('Reject client-supplied budget ownership', result.response.status === 400);
@@ -142,7 +163,7 @@ try {
   await createExpense(primary.token, 1250, monthEnd);
   await createExpense(primary.token, 90000, previousMonthEnd);
   await createExpense(primary.token, 80000, nextMonthStart);
-  await createExpense(primary.token, 70000, today.toISOString().slice(0, 10), 'income');
+  await createExpense(primary.token, 70000, today.toISOString().slice(0, 10), 'income', 'Salary');
   await createExpense(primary.token, Number.MAX_SAFE_INTEGER, monthStart, 'expense', 'Healthcare');
   await createExpense(secondary.token, 900, monthStart);
 
@@ -203,6 +224,9 @@ try {
 
   result = await request('DELETE', `/budgets/${transportBudget.payload.budget.id}`, { token: primary.token });
   check('Return not found when deleting an absent budget', result.response.status === 404);
+
+  result = await request('DELETE', `/budgets/${futureBudget.payload.budget.id}`, { token: primary.token });
+  check('Delete an owned future-month budget', result.response.status === 204);
 
   const persistedBudgetCount = await Budget.countDocuments({ userId: primary.user.id });
   check('Budget changes persist in MongoDB', persistedBudgetCount === 2);

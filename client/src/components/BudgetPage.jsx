@@ -10,8 +10,7 @@ import {
 } from '../utils/money.js';
 
 function currentMonth() {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  return new Date().toISOString().slice(0, 7);
 }
 
 function monthLabel(month) {
@@ -56,7 +55,12 @@ export default function BudgetPage({ token, user, onSignOut, onNavigate }) {
   }, [token, month, retryKey]);
 
   function handleMonthChange(value) {
-    setMonth(value || currentMonth());
+    const selectedMonth = value || currentMonth();
+    if (selectedMonth < currentMonth()) {
+      setError('Choose the current month or a future month.');
+      return;
+    }
+    setMonth(selectedMonth);
     setEditingId(null);
     setForm(blankForm());
     setError('');
@@ -146,8 +150,10 @@ export default function BudgetPage({ token, user, onSignOut, onNavigate }) {
             aria-label="Budget month"
             type="month"
             value={month}
+            min={currentMonth()}
             onChange={(event) => handleMonthChange(event.target.value)}
           />
+          <small>Choose the current month or plan ahead for a future month.</small>
         </label>
       </section>
 

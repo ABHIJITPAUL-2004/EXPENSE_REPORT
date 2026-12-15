@@ -39,3 +39,9 @@ The mobile layout was checked at a 390 × 844 viewport. The document width was 3
 Start MongoDB, then run `npm start` in `server/` and run `npm run dev` in `client/` from separate terminals. Execute the four server commands in the table above one at a time. The scripts generate isolated synthetic fixtures and clean up their own users and related records. Build the client with `npm run build`.
 
 The automated checks cover API integration and MongoDB persistence. This project does not currently include a browser end-to-end test runner.
+
+## Follow-up validation: transaction categories and budget months
+
+After the income-source and future-budget changes, all API regression suites passed against local MongoDB: transactions **26/26**, dashboard **14/14**, budgets **27/27**, and reports **14/14**. The client production build passed.
+
+Manual browser checks confirmed that choosing Income changes the form label to “Income source” and limits choices to Salary, Freelance, Investment, Gifts, and Other. Choosing Expense offers only expense categories. The budget month picker reports the current UTC month as its minimum, rejects a previous month, and accepts a future month. No transaction or budget was submitted during these UI checks.
