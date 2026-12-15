@@ -137,13 +137,13 @@ The reports endpoint requires a bearer token. Provide both `fromDate` and `toDat
 
 ## Postman collection
 
-From the repository root, run `node server/scripts/generate-postman-environment.js`. It reads the server's local JWT secret and writes `postman/FinTrack Local.postman_environment.json`, containing an already-expired test token but never the secret. The generated file is ignored by Git. Import that file and `postman/FinTrack Authentication.postman_collection.json` into Postman, select the `FinTrack Local` environment, and run the collection from top to bottom. Do not export or share the generated environment.
+The complete manual request collection is [`postman/FinTrack Manual API Tests.postman_collection.json`](postman/FinTrack%20Manual%20API%20Tests.postman_collection.json). It contains 90 separate requests grouped by Health, Setup, Authentication, Transactions, Dashboard, Budgets, and Reports. Each request includes a Postman test assertion, so you can open a case and click **Send**.
 
-After running the authentication collection, run `postman/FinTrack Budgets.postman_collection.json` using the same environment. It exercises authenticated budget creation, duplicate and invalid requests, listing, user isolation, updating, cross-user rejection, and deletion.
+From the repository root, run `node server/scripts/generate-postman-environment.js`. It reads the server's local JWT secret and writes `postman/FinTrack Local.postman_environment.json`, containing an already-expired test token but never the secret. The generated file is ignored by Git. Import the generated environment and the single manual API collection, then select the `FinTrack Local` environment. Do not export or share the generated environment.
 
-Run `postman/FinTrack Reports.postman_collection.json` using the same fresh environment for date-filtered report and user-isolation API checks.
+Click `01 — Setup > Prepare or refresh local test session` once. It creates or reuses two synthetic `example.com` users and saves their tokens, plus baseline income, expense, and budget IDs. After that, each test case is a separate request you can open and run with **Send**. Successful create cases intentionally write records; ID-based update/delete transaction requests prepare their own fixture. The requests use local synthetic data and may leave test records in MongoDB; use a test database and clean up those test fixtures in Compass when appropriate.
 
-The collection checks registration, duplicate and invalid registration, login, incorrect credentials, missing/invalid/expired tokens, profile retrieval, password-hash omission, and user isolation. It creates two synthetic `example.com` users per run.
+The authentication, budget, and report collection files from earlier iterations remain in `postman/` for compatibility. For normal manual testing, import only the combined FinTrack Manual API Tests collection.
 
 With the API and MongoDB running, execute the transaction integration checks from `server/`:
 

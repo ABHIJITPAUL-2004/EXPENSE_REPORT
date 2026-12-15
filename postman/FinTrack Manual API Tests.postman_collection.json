@@ -1,0 +1,2965 @@
+{
+  "info": {
+    "_postman_id": "2cb82758-65ec-4d55-91d9-1ca8177c48ce",
+    "name": "FinTrack — Manual API Tests",
+    "description": "A separate Postman request for every manual test case. Import FinTrack Local environment, click Prepare or refresh local test session once, then choose any test request and click Send. All test data uses synthetic example.com accounts.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "const now = new Date(); pm.environment.set('testDate', now.toISOString().slice(0,10)); pm.environment.set('testMonth', now.toISOString().slice(0,7));"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:5000/api"
+    }
+  ],
+  "item": [
+    {
+      "name": "00 — Health",
+      "description": "Check local API and database readiness.",
+      "item": [
+        {
+          "name": "Check API and MongoDB health",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Check API and MongoDB health returns HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.expect(pm.response.json().status).to.eql('ok'); pm.expect(pm.response.json().database).to.eql('connected');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/health"
+          }
+        }
+      ]
+    },
+    {
+      "name": "01 — Setup",
+      "description": "Click once to create or reuse two synthetic users, JWTs, and baseline income, expense, and budget records.",
+      "item": [
+        {
+          "name": "Prepare or refresh local test session (run once)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const base = pm.environment.get('baseUrl') || pm.collectionVariables.get('baseUrl');",
+                  "const password = 'FinTrack-Local-2026!';",
+                  "const send = async (method, route, token, body) => { const r = await pm.sendRequest({ url: base + route, method, header: { ...(token ? { Authorization: 'Bearer ' + token } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) }, ...(body ? { body: { mode: 'raw', raw: JSON.stringify(body) } } : {}) }); if (r.code < 200 || r.code >= 300) throw new Error(method + ' ' + route + ' returned ' + r.code + ': ' + r.text()); return r.code === 204 ? null : r.json(); };",
+                  "const getUser = async (role) => { let email = pm.environment.get(role + 'Email'); if (email) { try { const login = await send('POST','/auth/login',null,{email,password}); pm.environment.set(role + 'Token',login.token); pm.environment.set(role + 'UserId',login.user.id); return login; } catch {} } email = 'fintrack.manual.' + role + '.' + pm.variables.replaceIn('{{$guid}}') + '@example.com'; const created = await send('POST','/auth/register',null,{name:'FinTrack Postman ' + role,email,password}); pm.environment.set(role + 'Email',created.user.email); pm.environment.set(role + 'Token',created.token); pm.environment.set(role + 'UserId',created.user.id); return created; };",
+                  "try {",
+                  "  pm.environment.set('testPassword', password);",
+                  "  const primary = await getUser('primary'); await getUser('secondary');",
+                  "  const date = new Date().toISOString().slice(0,10); const month = date.slice(0,7); pm.environment.set('testDate',date); pm.environment.set('testMonth',month);",
+                  "  const transactions = (await send('GET','/transactions',primary.token)).transactions;",
+                  "  let income = transactions.find((x)=>x.description==='FinTrack Postman baseline income'); if (!income) income=(await send('POST','/transactions',primary.token,{type:'income',amountMinor:125000,category:'Salary',date,description:'FinTrack Postman baseline income'})).transaction;",
+                  "  let expense = transactions.find((x)=>x.description==='FinTrack Postman baseline expense'); if (!expense) expense=(await send('POST','/transactions',primary.token,{type:'expense',amountMinor:2599,category:'Food & Dining',date,description:'FinTrack Postman baseline expense'})).transaction;",
+                  "  const currentBudgets = (await send('GET','/budgets?month='+month,primary.token)).budgets; let budget = currentBudgets.find((x)=>x.category==='Food & Dining'); if (!budget) budget=(await send('POST','/budgets',primary.token,{month,category:'Food & Dining',amountMinor:25000})).budget;",
+                  "  pm.environment.set('incomeTransactionId',income.id); pm.environment.set('expenseTransactionId',expense.id); pm.environment.set('baselineBudgetId',budget.id); pm.environment.set('budgetId',budget.id); pm.environment.set('budgetMonth',month); pm.environment.unset('setupError');",
+                  "} catch (error) { pm.environment.set('setupError',error.message); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Test session setup succeeded', function () { pm.expect(pm.environment.get('setupError')).to.be.undefined; pm.response.to.have.status(200); pm.expect(pm.response.json().database).to.eql('connected'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/health"
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 — Authentication",
+      "description": "Registration, duplicate and invalid requests, login, token rejection, profile, and identity isolation.",
+      "item": [
+        {
+          "name": "01 - Register a new user successfully",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.environment.set('runId', pm.variables.replaceIn('{{$guid}}'));",
+                  "pm.environment.set('registrationEmail', `fintrack.registration.${pm.environment.get('runId')}@example.com`);",
+                  "pm.environment.set('testPassword', 'FinTrack-Local-2026!');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Registration returns 201 and a bearer token', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.token).to.be.a('string').and.not.empty;",
+                  "  pm.expect(body.user).to.have.property('id');",
+                  "  pm.expect(body.user.email).to.eql(pm.environment.get('registrationEmail').toLowerCase());",
+                  "  pm.expect(JSON.stringify(body)).not.to.include('passwordHash');",
+                  "  pm.environment.set('registeredUserId', body.user.id);",
+                  "  pm.environment.set('registeredUserToken', body.token);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"FinTrack Test User\",\n  \"email\": \"  {{registrationEmail}}  \",\n  \"password\": \"{{testPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/auth/register"
+          }
+        },
+        {
+          "name": "02 - Reject duplicate normalized email",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Duplicate normalized email returns 409', function () {",
+                  "  pm.response.to.have.status(409);",
+                  "  pm.expect(pm.response.json().error.code).to.eql('EMAIL_IN_USE');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Another Name\",\n  \"email\": \"{{primaryEmail}}\",\n  \"password\": \"{{testPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/auth/register"
+          }
+        },
+        {
+          "name": "03 - Reject invalid registration",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Invalid registration returns validation details', function () {",
+                  "  pm.response.to.have.status(400);",
+                  "  const error = pm.response.json().error;",
+                  "  pm.expect(error.code).to.eql('VALIDATION_ERROR');",
+                  "  pm.expect(error.details.length).to.be.greaterThan(0);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"\",\n  \"email\": \"not-an-email\",\n  \"password\": \"short\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/auth/register"
+          }
+        },
+        {
+          "name": "04 - Login primary user",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Valid credentials return 200 and a JWT', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.token).to.be.a('string').and.not.empty;",
+                  "  pm.expect(body.user.email).to.eql(pm.environment.get('primaryEmail').toLowerCase());",
+                  "  pm.expect(JSON.stringify(body)).not.to.include('passwordHash');",
+                  "  pm.environment.set('primaryToken', body.token);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{primaryEmail}}\",\n  \"password\": \"{{testPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/auth/login"
+          }
+        },
+        {
+          "name": "05 - Reject incorrect password",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Incorrect password returns the generic credential error', function () {",
+                  "  pm.response.to.have.status(401);",
+                  "  pm.expect(pm.response.json().error.code).to.eql('INVALID_CREDENTIALS');",
+                  "  pm.expect(pm.response.json().error.message).to.eql('Invalid email or password.');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{primaryEmail}}\",\n  \"password\": \"Definitely-Wrong-Password!\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/auth/login"
+          }
+        },
+        {
+          "name": "06 - Reject missing token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Missing token returns 401', function () {",
+                  "  pm.response.to.have.status(401);",
+                  "  pm.expect(pm.response.json().error.code).to.eql('AUTH_REQUIRED');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/auth/me"
+          }
+        },
+        {
+          "name": "07 - Reject invalid token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Malformed token returns 401', function () {",
+                  "  pm.response.to.have.status(401);",
+                  "  pm.expect(pm.response.json().error.code).to.eql('INVALID_TOKEN');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer not-a-valid-jwt"
+              }
+            ],
+            "url": "{{baseUrl}}/auth/me"
+          }
+        },
+        {
+          "name": "08 - Reject expired token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expired token returns the expiration-specific error', function () {",
+                  "  pm.response.to.have.status(401);",
+                  "  pm.expect(pm.response.json().error.code).to.eql('TOKEN_EXPIRED');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{expiredToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/auth/me"
+          }
+        },
+        {
+          "name": "09 - Retrieve primary profile",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Authenticated profile contains only the current user fields', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.user.id).to.eql(pm.environment.get('primaryUserId'));",
+                  "  pm.expect(body.user.email).to.eql(pm.environment.get('primaryEmail').toLowerCase());",
+                  "  pm.expect(JSON.stringify(body)).not.to.include('passwordHash');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/auth/me"
+          }
+        },
+        {
+          "name": "10 - Login second user",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"10 - Login second user returns HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "const body=pm.response.json(); pm.expect(body.user.id).to.eql(pm.environment.get('secondaryUserId')); pm.environment.set('secondaryToken',body.token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/auth/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{secondaryEmail}}\",\n  \"password\": \"{{testPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "11 - Retrieve second user profile",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"11 - Retrieve second user profile returns HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.expect(pm.response.json().user.id).to.eql(pm.environment.get('secondaryUserId'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secondaryToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/auth/me"
+          }
+        },
+        {
+          "name": "12 - Enforce profile user isolation",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Profile identity comes from token, not a supplied userId', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const returnedUser = pm.response.json().user;",
+                  "  pm.expect(returnedUser.id).to.eql(pm.environment.get('secondaryUserId'));",
+                  "  pm.expect(returnedUser.email).to.eql(pm.environment.get('secondaryEmail'));",
+                  "  pm.expect(returnedUser.id).not.to.eql(pm.environment.get('primaryUserId'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secondaryToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/auth/me?userId={{primaryUserId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 — Transactions",
+      "description": "ID-based transaction updates and deletes create their own fixture immediately before sending.",
+      "item": [
+        {
+          "name": "00 - Create income",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"00 - Create income returns HTTP 201\", function () { pm.response.to.have.status(201); });",
+                  "pm.environment.set('createdIncomeId', pm.response.json().transaction.id); pm.expect(pm.response.json().transaction.type).to.eql('income');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/transactions",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"income\",\n  \"amountMinor\": 125000,\n  \"category\": \"Salary\",\n  \"date\": \"{{testDate}}\",\n  \"description\": \"Postman income test\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "01 - Create expense",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"01 - Create expense returns HTTP 201\", function () { pm.response.to.have.status(201); });",
+                  "pm.environment.set('createdExpenseId', pm.response.json().transaction.id); pm.expect(pm.response.json().transaction.type).to.eql('expense');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/transactions",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"expense\",\n  \"amountMinor\": 2599,\n  \"category\": \"Food & Dining\",\n  \"date\": \"{{testDate}}\",\n  \"description\": \"Postman expense test\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "02 - Reject missing authentication",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"02 - Reject missing authentication returns HTTP 401\", function () { pm.response.to.have.status(401); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/transactions"
+          }
+        },
+        {
+          "name": "03 - Reject an expense category for income",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"03 - Reject an expense category for income returns HTTP 400\", function () { pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/transactions",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"income\",\n  \"amountMinor\": 5000,\n  \"category\": \"Food & Dining\",\n  \"date\": \"{{testDate}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "04 - Reject an income source for expense",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"04 - Reject an income source for expense returns HTTP 400\", function () { pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/transactions",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"expense\",\n  \"amountMinor\": 5000,\n  \"category\": \"Investment\",\n  \"date\": \"{{testDate}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "05 - Reject fractional minor units",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"05 - Reject fractional minor units returns HTTP 400\", function () { pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/transactions",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"expense\",\n  \"amountMinor\": 12.5,\n  \"category\": \"Food & Dining\",\n  \"date\": \"{{testDate}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "06 - Reject client-supplied userId",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"06 - Reject client-supplied userId returns HTTP 400\", function () { pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/transactions",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"expense\",\n  \"amountMinor\": 100,\n  \"category\": \"Food & Dining\",\n  \"date\": \"{{testDate}}\",\n  \"userId\": \"{{secondaryUserId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "07 - Reject invalid category",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"07 - Reject invalid category returns HTTP 400\", function () { pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/transactions",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"expense\",\n  \"amountMinor\": 100,\n  \"category\": \"Unknown\",\n  \"date\": \"{{testDate}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "08 - List transactions",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"08 - List transactions returns HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.expect(pm.response.json().transactions).to.be.an('array');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/transactions"
+          }
+        },
+        {
+          "name": "09 - Filter by type",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"09 - Filter by type returns HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.expect(pm.response.json().transactions.every((x) => x.type === 'income')).to.eql(true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/transactions?type=income"
+          }
+        },
+        {
+          "name": "10 - Filter by category",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"10 - Filter by category returns HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.expect(pm.response.json().transactions.every((x) => x.category === 'Salary')).to.eql(true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/transactions?category=Salary"
+          }
+        },
+        {
+          "name": "11 - Filter by inclusive date range",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"11 - Filter by inclusive date range returns HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.expect(pm.response.json().transactions.every((x) => x.date === pm.environment.get('testDate'))).to.eql(true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/transactions?fromDate={{testDate}}&toDate={{testDate}}"
+          }
+        },
+        {
+          "name": "12 - Reject reversed date range",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"12 - Reject reversed date range returns HTTP 400\", function () { pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/transactions?fromDate={{testDate}}&toDate=2000-01-01"
+          }
+        },
+        {
+          "name": "13 - Reject client-supplied owner filter",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"13 - Reject client-supplied owner filter returns HTTP 400\", function () { pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/transactions?userId={{secondaryUserId}}"
+          }
+        },
+        {
+          "name": "14 - Keep user transaction lists isolated",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"14 - Keep user transaction lists isolated returns HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.expect(pm.response.json().transactions).to.be.empty;"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secondaryToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/transactions"
+          }
+        },
+        {
+          "name": "15 - Reject cross-user transaction update",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const api = pm.environment.get('baseUrl') || pm.collectionVariables.get('baseUrl'); const r = await pm.sendRequest({ url: api + '/transactions', method: 'POST', header: { Authorization: 'Bearer ' + pm.environment.get('primaryToken'), 'Content-Type': 'application/json' }, body: { mode: 'raw', raw: JSON.stringify({ type: 'income', category: 'Salary', amountMinor: 3210, date: pm.environment.get('testDate'), description: 'Postman disposable fixture' }) } });",
+                  "pm.expect(r.code).to.eql(201); pm.environment.set('fixtureTransactionId', r.json().transaction.id);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"15 - Reject cross-user transaction update returns HTTP 404\", function () { pm.response.to.have.status(404); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secondaryToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/transactions/{{fixtureTransactionId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amountMinor\": 130000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "16 - Reject cross-user transaction deletion",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const api = pm.environment.get('baseUrl') || pm.collectionVariables.get('baseUrl'); const r = await pm.sendRequest({ url: api + '/transactions', method: 'POST', header: { Authorization: 'Bearer ' + pm.environment.get('primaryToken'), 'Content-Type': 'application/json' }, body: { mode: 'raw', raw: JSON.stringify({ type: 'expense', category: 'Food & Dining', amountMinor: 3210, date: pm.environment.get('testDate'), description: 'Postman disposable fixture' }) } });",
+                  "pm.expect(r.code).to.eql(201); pm.environment.set('fixtureTransactionId', r.json().transaction.id);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"16 - Reject cross-user transaction deletion returns HTTP 404\", function () { pm.response.to.have.status(404); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secondaryToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/transactions/{{fixtureTransactionId}}"
+          }
+        },
+        {
+          "name": "17 - Update an owned transaction",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const api = pm.environment.get('baseUrl') || pm.collectionVariables.get('baseUrl'); const r = await pm.sendRequest({ url: api + '/transactions', method: 'POST', header: { Authorization: 'Bearer ' + pm.environment.get('primaryToken'), 'Content-Type': 'application/json' }, body: { mode: 'raw', raw: JSON.stringify({ type: 'expense', category: 'Food & Dining', amountMinor: 3210, date: pm.environment.get('testDate'), description: 'Postman disposable fixture' }) } });",
+                  "pm.expect(r.code).to.eql(201); pm.environment.set('fixtureTransactionId', r.json().transaction.id);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"17 - Update an owned transaction returns HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.expect(pm.response.json().transaction.amountMinor).to.eql(130000);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/transactions/{{fixtureTransactionId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amountMinor\": 130000,\n  \"description\": \"Updated by Postman\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "18 - Reject incompatible partial category update",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const api = pm.environment.get('baseUrl') || pm.collectionVariables.get('baseUrl'); const r = await pm.sendRequest({ url: api + '/transactions', method: 'POST', header: { Authorization: 'Bearer ' + pm.environment.get('primaryToken'), 'Content-Type': 'application/json' }, body: { mode: 'raw', raw: JSON.stringify({ type: 'income', category: 'Salary', amountMinor: 3210, date: pm.environment.get('testDate'), description: 'Postman disposable fixture' }) } });",
+                  "pm.expect(r.code).to.eql(201); pm.environment.set('fixtureTransactionId', r.json().transaction.id);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"18 - Reject incompatible partial category update returns HTTP 400\", function () { pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/transactions/{{fixtureTransactionId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"category\": \"Food & Dining\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "19 - Reject incompatible partial type update",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const api = pm.environment.get('baseUrl') || pm.collectionVariables.get('baseUrl'); const r = await pm.sendRequest({ url: api + '/transactions', method: 'POST', header: { Authorization: 'Bearer ' + pm.environment.get('primaryToken'), 'Content-Type': 'application/json' }, body: { mode: 'raw', raw: JSON.stringify({ type: 'income', category: 'Salary', amountMinor: 3210, date: pm.environment.get('testDate'), description: 'Postman disposable fixture' }) } });",
+                  "pm.expect(r.code).to.eql(201); pm.environment.set('fixtureTransactionId', r.json().transaction.id);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"19 - Reject incompatible partial type update returns HTTP 400\", function () { pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/transactions/{{fixtureTransactionId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"expense\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "20 - Allow Investment as an income source",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const api = pm.environment.get('baseUrl') || pm.collectionVariables.get('baseUrl'); const r = await pm.sendRequest({ url: api + '/transactions', method: 'POST', header: { Authorization: 'Bearer ' + pm.environment.get('primaryToken'), 'Content-Type': 'application/json' }, body: { mode: 'raw', raw: JSON.stringify({ type: 'income', category: 'Salary', amountMinor: 3210, date: pm.environment.get('testDate'), description: 'Postman disposable fixture' }) } });",
+                  "pm.expect(r.code).to.eql(201); pm.environment.set('fixtureTransactionId', r.json().transaction.id);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"20 - Allow Investment as an income source returns HTTP 200\", function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/transactions/{{fixtureTransactionId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"category\": \"Investment\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "21 - Reject zero update amount",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const api = pm.environment.get('baseUrl') || pm.collectionVariables.get('baseUrl'); const r = await pm.sendRequest({ url: api + '/transactions', method: 'POST', header: { Authorization: 'Bearer ' + pm.environment.get('primaryToken'), 'Content-Type': 'application/json' }, body: { mode: 'raw', raw: JSON.stringify({ type: 'expense', category: 'Food & Dining', amountMinor: 3210, date: pm.environment.get('testDate'), description: 'Postman disposable fixture' }) } });",
+                  "pm.expect(r.code).to.eql(201); pm.environment.set('fixtureTransactionId', r.json().transaction.id);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"21 - Reject zero update amount returns HTTP 400\", function () { pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/transactions/{{fixtureTransactionId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amountMinor\": 0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "22 - Hide malformed transaction ID",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"22 - Hide malformed transaction ID returns HTTP 404\", function () { pm.response.to.have.status(404); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/transactions/not-an-object-id",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amountMinor\": 1000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "23 - Delete an owned transaction",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const api = pm.environment.get('baseUrl') || pm.collectionVariables.get('baseUrl'); const r = await pm.sendRequest({ url: api + '/transactions', method: 'POST', header: { Authorization: 'Bearer ' + pm.environment.get('primaryToken'), 'Content-Type': 'application/json' }, body: { mode: 'raw', raw: JSON.stringify({ type: 'expense', category: 'Food & Dining', amountMinor: 3210, date: pm.environment.get('testDate'), description: 'Postman disposable fixture' }) } });",
+                  "pm.expect(r.code).to.eql(201); pm.environment.set('fixtureTransactionId', r.json().transaction.id);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"23 - Delete an owned transaction returns HTTP 204\", function () { pm.response.to.have.status(204); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/transactions/{{fixtureTransactionId}}"
+          }
+        },
+        {
+          "name": "24 - Reject malformed date",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"24 - Reject malformed date returns HTTP 400\", function () { pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/transactions",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"expense\",\n  \"amountMinor\": 10,\n  \"category\": \"Food & Dining\",\n  \"date\": \"2026-02-30\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 — Dashboard",
+      "description": "Dashboard summary and user-isolation requests.",
+      "item": [
+        {
+          "name": "01 - Require authentication",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"01 - Require authentication returns HTTP 401\", function () { pm.response.to.have.status(401); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/dashboard/summary"
+          }
+        },
+        {
+          "name": "02 - Get default current-month summary",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"02 - Get default current-month summary returns HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "const b=pm.response.json(); pm.expect(b.totals).to.have.property('incomeMinor'); pm.expect(b.totals).to.have.property('expenseMinor'); pm.expect(b.categoryExpenses).to.be.an('array'); pm.expect(b.recentTransactions).to.be.an('array');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/dashboard/summary"
+          }
+        },
+        {
+          "name": "03 - Reject malformed month",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"03 - Reject malformed month returns HTTP 400\", function () { pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/dashboard/summary?month=2026-13"
+          }
+        },
+        {
+          "name": "04 - Query a selected month",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"04 - Query a selected month returns HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.expect(pm.response.json().month).to.eql(pm.environment.get('testMonth'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/dashboard/summary?month={{testMonth}}"
+          }
+        },
+        {
+          "name": "05 - Return zero totals for an empty month",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"05 - Return zero totals for an empty month returns HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "const t=pm.response.json().totals; pm.expect(t.incomeMinor).to.eql('0'); pm.expect(t.expenseMinor).to.eql('0'); pm.expect(t.netMinor).to.eql('0'); pm.expect(t.transactionCount).to.eql(0);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/dashboard/summary?month=1999-01"
+          }
+        },
+        {
+          "name": "06 - Check income and expense totals",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"06 - Check income and expense totals returns HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "const t=pm.response.json().totals; pm.expect(t.incomeMinor).to.be.a('string'); pm.expect(t.expenseMinor).to.be.a('string'); pm.expect(t.netMinor).to.be.a('string');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/dashboard/summary?month={{testMonth}}"
+          }
+        },
+        {
+          "name": "07 - Check category spending totals",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"07 - Check category spending totals returns HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.expect(pm.response.json().categoryExpenses).to.be.an('array');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/dashboard/summary?month={{testMonth}}"
+          }
+        },
+        {
+          "name": "08 - Check recent transactions",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"08 - Check recent transactions returns HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.expect(pm.response.json().recentTransactions.length).to.be.at.most(5);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/dashboard/summary?month=1999-01"
+          }
+        },
+        {
+          "name": "09 - Enforce dashboard user isolation",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"09 - Enforce dashboard user isolation returns HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "const t=pm.response.json().totals; pm.expect(t.incomeMinor).to.eql('0'); pm.expect(t.expenseMinor).to.eql('0');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secondaryToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/dashboard/summary?month={{testMonth}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "05 — Budgets",
+      "description": "Some tests refer to IDs stored by the baseline setup or the preceding budget create request.",
+      "item": [
+        {
+          "name": "01 - Reject missing authentication",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Missing token is rejected', function () { pm.response.to.have.status(401); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/budgets?month={{budgetMonth}}"
+          }
+        },
+        {
+          "name": "02 - Create a new category budget",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const d=new Date(Date.UTC(new Date().getUTCFullYear()+1+Math.floor(Math.random()*2000),Math.floor(Math.random()*12),1)); pm.environment.set('createBudgetMonth',d.toISOString().slice(0,7)); pm.environment.set('budgetMonth',pm.environment.get('testMonth'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Budget is created', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.budget.category).to.eql('Transportation');",
+                  "  pm.expect(body.budget.amountMinor).to.eql('25000');",
+                  "  pm.environment.set('createdBudgetId', body.budget.id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"month\": \"{{createBudgetMonth}}\",\n  \"category\": \"Transportation\",\n  \"amountMinor\": 25000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/budgets"
+          }
+        },
+        {
+          "name": "03 - Reject duplicate category budget",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Duplicate budget returns conflict', function () {",
+                  "  pm.response.to.have.status(409);",
+                  "  pm.expect(pm.response.json().error.code).to.eql('BUDGET_EXISTS');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"month\": \"{{budgetMonth}}\",\n  \"category\": \"Food & Dining\",\n  \"amountMinor\": 30000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/budgets"
+          }
+        },
+        {
+          "name": "04 - Reject invalid budget amount",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Fractional minor units are rejected', function () { pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"month\": \"{{budgetMonth}}\",\n  \"category\": \"Food & Dining\",\n  \"amountMinor\": 12.5\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/budgets"
+          }
+        },
+        {
+          "name": "05 - List primary user's budgets",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Primary budget is returned with spending fields', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const body = pm.response.json();",
+                  "  const budget = body.budgets.find((item) => item.id === pm.environment.get('budgetId'));",
+                  "  pm.expect(budget).to.exist;",
+                  "  pm.expect(budget).to.have.property('spentMinor');",
+                  "  pm.expect(budget).to.have.property('remainingMinor');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/budgets?month={{budgetMonth}}"
+          }
+        },
+        {
+          "name": "06 - Enforce user isolation",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Secondary user does not see primary budgets', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().budgets).to.be.an('array').that.is.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secondaryToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/budgets?month={{budgetMonth}}"
+          }
+        },
+        {
+          "name": "07 - Update budget limit",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Owned budget limit is updated', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().budget.amountMinor).to.eql('30000');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amountMinor\": 30000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/budgets/{{baselineBudgetId}}"
+          }
+        },
+        {
+          "name": "08 - Reject cross-user update",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Another user cannot update the budget', function () { pm.response.to.have.status(404); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secondaryToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amountMinor\": 35000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/budgets/{{baselineBudgetId}}"
+          }
+        },
+        {
+          "name": "09 - Reject cross-user deletion",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Another user cannot delete the budget', function () { pm.response.to.have.status(404); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secondaryToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/budgets/{{baselineBudgetId}}"
+          }
+        },
+        {
+          "name": "10 - Delete owned budget",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const month = new Date(Date.UTC(new Date().getUTCFullYear()+1+Math.floor(Math.random()*2000),Math.floor(Math.random()*12),1)).toISOString().slice(0,7);",
+                  "pm.environment.set('fixtureBudgetMonth', month);",
+                  "const api = pm.environment.get('baseUrl') || pm.collectionVariables.get('baseUrl'); const r = await pm.sendRequest({ url: api + '/budgets', method: 'POST', header: { Authorization: 'Bearer ' + pm.environment.get('primaryToken'), 'Content-Type': 'application/json' }, body: { mode: 'raw', raw: JSON.stringify({ month, category: 'Transportation', amountMinor: 10000 }) } });",
+                  "pm.expect(r.code).to.eql(201); pm.environment.set('fixtureBudgetId', r.json().budget.id);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Owned budget is deleted', function () { pm.response.to.have.status(204); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/budgets/{{fixtureBudgetId}}"
+          }
+        },
+        {
+          "name": "11 - Reject invalid month",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"11 - Reject invalid month returns HTTP 400\", function () { pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/budgets?month=2026-13"
+          }
+        },
+        {
+          "name": "12 - Default listing to current UTC month",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"12 - Default listing to current UTC month returns HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.expect(pm.response.json().month).to.eql(pm.environment.get('testMonth'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/budgets"
+          }
+        },
+        {
+          "name": "13 - Reject creating a past-month budget",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const d=new Date(); d.setUTCMonth(d.getUTCMonth()-1); pm.environment.set('pastBudgetMonth',d.toISOString().slice(0,7));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"13 - Reject creating a past-month budget returns HTTP 400\", function () { pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/budgets",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"month\": \"{{pastBudgetMonth}}\",\n  \"category\": \"Transportation\",\n  \"amountMinor\": 12000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "14 - Create a future-month budget",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const d=new Date(Date.UTC(new Date().getUTCFullYear()+1+Math.floor(Math.random()*2000),Math.floor(Math.random()*12),1)); pm.environment.set('futureBudgetMonth',d.toISOString().slice(0,7));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"14 - Create a future-month budget returns HTTP 201\", function () { pm.response.to.have.status(201); });",
+                  "pm.environment.set('futureBudgetId',pm.response.json().budget.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/budgets",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"month\": \"{{futureBudgetMonth}}\",\n  \"category\": \"Transportation\",\n  \"amountMinor\": 1200000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "15 - List budgets for a future month",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"15 - List budgets for a future month returns HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.expect(pm.response.json().month).to.eql(pm.environment.get('futureBudgetMonth'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/budgets?month={{futureBudgetMonth}}"
+          }
+        },
+        {
+          "name": "16 - Reject client-supplied owner",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"16 - Reject client-supplied owner returns HTTP 400\", function () { pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/budgets",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"month\": \"{{testMonth}}\",\n  \"category\": \"Transportation\",\n  \"amountMinor\": 1000,\n  \"userId\": \"{{secondaryUserId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "17 - Reject income category",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"17 - Reject income category returns HTTP 400\", function () { pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/budgets",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"month\": \"{{testMonth}}\",\n  \"category\": \"Salary\",\n  \"amountMinor\": 1000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "18 - Reject fractional amount",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"18 - Reject fractional amount returns HTTP 400\", function () { pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/budgets",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"month\": \"{{testMonth}}\",\n  \"category\": \"Transportation\",\n  \"amountMinor\": 12.5\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "19 - Reject unsafe integer amount",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"19 - Reject unsafe integer amount returns HTTP 400\", function () { pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/budgets",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"month\": \"{{testMonth}}\",\n  \"category\": \"Transportation\",\n  \"amountMinor\": 9007199254740992\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "20 - Reject duplicate user, month, category budget",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"20 - Reject duplicate user, month, category budget returns HTTP 409\", function () { pm.response.to.have.status(409); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/budgets",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"month\": \"{{testMonth}}\",\n  \"category\": \"Food & Dining\",\n  \"amountMinor\": 30000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "21 - Track budget spending and remaining amount",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"21 - Track budget spending and remaining amount returns HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "const b=pm.response.json().budgets.find((x)=>x.id===pm.environment.get('baselineBudgetId')); pm.expect(b).to.exist; pm.expect(b).to.have.property('spentMinor'); pm.expect(b).to.have.property('remainingMinor');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/budgets?month={{testMonth}}"
+          }
+        },
+        {
+          "name": "22 - Isolate budgets by user",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"22 - Isolate budgets by user returns HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.expect(pm.response.json().budgets).to.be.empty;"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secondaryToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/budgets?month={{testMonth}}"
+          }
+        },
+        {
+          "name": "23 - Return empty list when no budgets exist",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"23 - Return empty list when no budgets exist returns HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.expect(pm.response.json().budgets).to.be.empty;"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/budgets?month=2099-01"
+          }
+        },
+        {
+          "name": "24 - Update owned budget",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const month = new Date(Date.UTC(new Date().getUTCFullYear()+1+Math.floor(Math.random()*2000),Math.floor(Math.random()*12),1)).toISOString().slice(0,7);",
+                  "pm.environment.set('fixtureBudgetMonth', month);",
+                  "const api = pm.environment.get('baseUrl') || pm.collectionVariables.get('baseUrl'); const r = await pm.sendRequest({ url: api + '/budgets', method: 'POST', header: { Authorization: 'Bearer ' + pm.environment.get('primaryToken'), 'Content-Type': 'application/json' }, body: { mode: 'raw', raw: JSON.stringify({ month, category: 'Transportation', amountMinor: 10000 }) } });",
+                  "pm.expect(r.code).to.eql(201); pm.environment.set('fixtureBudgetId', r.json().budget.id);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"24 - Update owned budget returns HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.expect(pm.response.json().budget.amountMinor).to.eql('30000');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/budgets/{{fixtureBudgetId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amountMinor\": 30000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "25 - Reject cross-user budget update",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"25 - Reject cross-user budget update returns HTTP 404\", function () { pm.response.to.have.status(404); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secondaryToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/budgets/{{baselineBudgetId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amountMinor\": 35000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "26 - Reject invalid budget update amount",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"26 - Reject invalid budget update amount returns HTTP 400\", function () { pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/budgets/{{baselineBudgetId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amountMinor\": 0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "27 - Hide malformed budget ID",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"27 - Hide malformed budget ID returns HTTP 404\", function () { pm.response.to.have.status(404); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/budgets/not-an-id",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amountMinor\": 9000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "28 - Reject cross-user budget deletion",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const month = new Date(Date.UTC(new Date().getUTCFullYear()+1+Math.floor(Math.random()*2000),Math.floor(Math.random()*12),1)).toISOString().slice(0,7);",
+                  "pm.environment.set('fixtureBudgetMonth', month);",
+                  "const api = pm.environment.get('baseUrl') || pm.collectionVariables.get('baseUrl'); const r = await pm.sendRequest({ url: api + '/budgets', method: 'POST', header: { Authorization: 'Bearer ' + pm.environment.get('primaryToken'), 'Content-Type': 'application/json' }, body: { mode: 'raw', raw: JSON.stringify({ month, category: 'Transportation', amountMinor: 10000 }) } });",
+                  "pm.expect(r.code).to.eql(201); pm.environment.set('fixtureBudgetId', r.json().budget.id);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"28 - Reject cross-user budget deletion returns HTTP 404\", function () { pm.response.to.have.status(404); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secondaryToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/budgets/{{fixtureBudgetId}}"
+          }
+        },
+        {
+          "name": "29 - Delete a future-month budget",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const month = new Date(Date.UTC(new Date().getUTCFullYear()+1+Math.floor(Math.random()*2000),Math.floor(Math.random()*12),1)).toISOString().slice(0,7);",
+                  "pm.environment.set('fixtureBudgetMonth', month);",
+                  "const api = pm.environment.get('baseUrl') || pm.collectionVariables.get('baseUrl'); const r = await pm.sendRequest({ url: api + '/budgets', method: 'POST', header: { Authorization: 'Bearer ' + pm.environment.get('primaryToken'), 'Content-Type': 'application/json' }, body: { mode: 'raw', raw: JSON.stringify({ month, category: 'Transportation', amountMinor: 10000 }) } });",
+                  "pm.expect(r.code).to.eql(201); pm.environment.set('fixtureBudgetId', r.json().budget.id);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"29 - Delete a future-month budget returns HTTP 204\", function () { pm.response.to.have.status(204); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/budgets/{{fixtureBudgetId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "06 — Reports",
+      "description": "Date range, aggregation, empty state and ownership checks.",
+      "item": [
+        {
+          "name": "01 - Require authentication",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Missing report token is rejected', function () { pm.response.to.have.status(401); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/reports/summary?fromDate={{reportFromDate}}&toDate={{reportToDate}}"
+          }
+        },
+        {
+          "name": "02 - Reject incomplete date range",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Both date bounds are required together', function () { pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/reports/summary?fromDate={{reportFromDate}}"
+          }
+        },
+        {
+          "name": "03 - Retrieve primary user's report",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Report returns range and financial summary', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.period.fromDate).to.eql(pm.environment.get('reportFromDate'));",
+                  "  pm.expect(body.period.toDate).to.eql(pm.environment.get('reportToDate'));",
+                  "  pm.expect(body.totals.incomeMinor).to.be.a('string');",
+                  "  pm.expect(body.totals.expenseMinor).to.be.a('string');",
+                  "  pm.expect(body.categoryExpenses).to.be.an('array');",
+                  "  pm.expect(body.trend.periods).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/reports/summary?fromDate={{reportFromDate}}&toDate={{reportToDate}}"
+          }
+        },
+        {
+          "name": "04 - Enforce report user isolation",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Fresh second user has no primary-user report totals', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.totals.incomeMinor).to.eql('0');",
+                  "  pm.expect(body.totals.expenseMinor).to.eql('0');",
+                  "  pm.expect(body.categoryExpenses).to.be.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secondaryToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/reports/summary?fromDate={{reportFromDate}}&toDate={{reportToDate}}"
+          }
+        },
+        {
+          "name": "05 - Reject malformed date",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"05 - Reject malformed date returns HTTP 400\", function () { pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/reports/summary?fromDate=2026-02-30&toDate=2026-03-01"
+          }
+        },
+        {
+          "name": "06 - Reject reversed dates",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"06 - Reject reversed dates returns HTTP 400\", function () { pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/reports/summary?fromDate=2026-03-10&toDate=2026-03-01"
+          }
+        },
+        {
+          "name": "07 - Reject range longer than ten years",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"07 - Reject range longer than ten years returns HTTP 400\", function () { pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/reports/summary?fromDate=2000-01-01&toDate=2026-01-01"
+          }
+        },
+        {
+          "name": "08 - Reject client-supplied owner",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"08 - Reject client-supplied owner returns HTTP 400\", function () { pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/reports/summary?userId={{secondaryUserId}}"
+          }
+        },
+        {
+          "name": "09 - Check inclusive one-day report",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"09 - Check inclusive one-day report returns HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.expect(pm.response.json().period.fromDate).to.eql(pm.environment.get('testDate')); pm.expect(pm.response.json().period.toDate).to.eql(pm.environment.get('testDate'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/reports/summary?fromDate={{testDate}}&toDate={{testDate}}"
+          }
+        },
+        {
+          "name": "10 - Check daily trend granularity",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"10 - Check daily trend granularity returns HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.expect(pm.response.json().trend.granularity).to.eql('day');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/reports/summary?fromDate={{testMonth}}-01&toDate={{testDate}}"
+          }
+        },
+        {
+          "name": "11 - Check monthly trend granularity",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"11 - Check monthly trend granularity returns HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.expect(pm.response.json().trend.granularity).to.eql('month');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/reports/summary?fromDate=2025-01-01&toDate=2025-02-01"
+          }
+        },
+        {
+          "name": "12 - Check exact totals and categories",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"12 - Check exact totals and categories returns HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "const b=pm.response.json(); pm.expect(b.totals.incomeMinor).to.be.a('string'); pm.expect(b.totals.expenseMinor).to.be.a('string'); pm.expect(b.categoryExpenses).to.be.an('array');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/reports/summary?fromDate={{testDate}}&toDate={{testDate}}"
+          }
+        },
+        {
+          "name": "13 - Return zero totals for empty report range",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"13 - Return zero totals for empty report range returns HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "const t=pm.response.json().totals; pm.expect(t.incomeMinor).to.eql('0'); pm.expect(t.expenseMinor).to.eql('0'); pm.expect(t.netMinor).to.eql('0'); pm.expect(t.transactionCount).to.eql(0);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{primaryToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/reports/summary?fromDate=2099-01-01&toDate=2099-01-31"
+          }
+        }
+      ],
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const today = new Date().toISOString().slice(0, 10);",
+              "pm.environment.set('reportToDate', today);",
+              "pm.environment.set('reportFromDate', `${today.slice(0, 7)}-01`);"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
