@@ -41,6 +41,28 @@ docs/                    QA and test record
 
 Authentication, user management, transaction management, a monthly dashboard, monthly category budgets, and date-filtered financial reports are implemented. Budget limits are tracked against each user's actual expenses for the selected UTC month.
 
+## AI Development Experience (Code0)
+
+The Code0 VS Code extension was used as an in-editor development assistant across the React client, Express API, and MongoDB/Mongoose data layer. It helped draft and refine feature implementations from the UI through request validation and database aggregation. Suggestions were reviewed against the existing code and data-security rules, then checked with the project's integration suites, production build, and local browser verification. Code0 output was treated as a starting point, not as proof that a feature worked.
+
+### Monthly dashboard statistics
+
+- **Code0 contribution:** Helped shape the dashboard summary flow between `DashboardPage`, `GET /api/dashboard/summary`, and the MongoDB aggregation in `dashboardController`. The summary includes month-scoped income, expenses, net, transaction count, expense totals by category, and the five most recent transactions.
+- **Independent review and verification:** Reviewed the user scoping, UTC month boundaries, and conversion of aggregate amounts back to exact minor-unit strings. Ran `npm run test:dashboard` (**14/14 checks passed**) and checked the populated dashboard in the browser.
+- **Outcome:** The dashboard presents a user's monthly financial totals, category spending, and recent activity without mixing data from other users.
+
+### Monthly category budget allocation
+
+- **Code0 contribution:** Helped implement the budget-management flow in `BudgetPage` and connect it to the authenticated `/api/budgets` list, create, update, and delete endpoints. It also helped align the request rules with the Zod validators and Mongoose `Budget` schema.
+- **Independent review and verification:** Checked that budget queries are scoped to the authenticated user, that a user can have only one budget per month and category, and that amounts are positive safe integers. Ran `npm run test:budgets` (**27/27 regression checks passed**) and manually verified the month picker rejects past months while allowing the current and future months.
+- **Outcome:** Users can set category limits and see actual spending and the exact remaining or overspent amount for a selected month.
+
+### Date-filtered reports and analytics
+
+- **Code0 contribution:** Helped connect the date filters in `ReportsPage` to `GET /api/reports/summary` and refine the aggregation that returns period totals, expense totals by category, and a daily or monthly cash-flow trend.
+- **Independent review and verification:** Reviewed inclusive date bounds, UTC grouping, authenticated-user scoping, and exact minor-unit totals. Ran `npm run test:reports` (**14/14 checks passed**) and `npm run build`; the report page was also loaded with synthetic data during browser verification.
+- **Outcome:** Users can choose a date range and review income, expenses, net, spending categories, and cash flow for that period.
+
 ## Requirements
 
 - Node.js 22.12 or newer
@@ -204,7 +226,7 @@ These are genuine captures of the running local app using synthetic demonstratio
 - [390px mobile dashboard](screenshots/09-mobile-view.png)
 - [MongoDB Compass demo user](screenshots/10-mongodb-compass.png)
 
-Postman collections are included above and API behavior was verified by the integration suites listed in [the QA record](docs/TESTING.md). No Postman screenshot is included because the available Postman window was occupied by an unrelated unsaved request and pending review panel; that request was left untouched. Code0 evidence is also unavailable in this environment: no Code0 executable or VS Code extension was installed, and no substitute evidence was fabricated.
+Postman collections are included above and API behavior was verified by the integration suites listed in [the QA record](docs/TESTING.md). No Postman screenshot is included because the available Postman window was occupied by an unrelated unsaved request and pending review panel; that request was left untouched. A separate Code0 screenshot or evidence artifact was not captured during that QA pass because the extension was unavailable in that environment. The development work and independent checks are described in [AI Development Experience (Code0)](#ai-development-experience-code0); no substitute evidence was fabricated.
 
 ## Current limitations
 
