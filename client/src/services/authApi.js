@@ -79,3 +79,20 @@ export function getDashboardSummary(token, month) {
   const query = new URLSearchParams({ month });
   return request(`/dashboard/summary?${query.toString()}`, { token });
 }
+
+export function listBudgets(token, month) {
+  const query = new URLSearchParams({ month });
+  return request(`/budgets?${query.toString()}`, { token });
+}
+
+export function createBudget(token, values) {
+  return request('/budgets', { token, body: values });
+}
+
+export function updateBudget(token, budgetId, values) {
+  return request(`/budgets/${encodeURIComponent(budgetId)}`, { token, body: values, method: 'PATCH' });
+}
+
+export function deleteBudget(token, budgetId) {
+  return request(`/budgets/${encodeURIComponent(budgetId)}`, { token, method: 'DELETE' });
+}

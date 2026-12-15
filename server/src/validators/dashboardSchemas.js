@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-const monthSchema = z
+export const monthSchema = z
   .string()
   .regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Month must use YYYY-MM format.')
   .refine((value) => {

@@ -4,7 +4,7 @@ FinTrack is a local personal finance management project built with React, Expres
 
 ## Current milestone
 
-Authentication, user management, transaction management, and a monthly dashboard are implemented: account registration, login, JWT-protected profile retrieval, input validation, password hashing, authentication rate limits, per-user income/expense records, and financial summaries. Budgets and reports are not implemented.
+Authentication, user management, transaction management, a monthly dashboard, and monthly category budgets are implemented. Budget limits are tracked against each user's actual expenses for the selected UTC month. Financial reports are not implemented.
 
 ## Requirements
 
@@ -84,6 +84,10 @@ Open <http://localhost:5173>. The API listens at <http://127.0.0.1:5000>.
 | PATCH | `/api/transactions/:transactionId` | Edit an owned transaction |
 | DELETE | `/api/transactions/:transactionId` | Delete an owned transaction |
 | GET | `/api/dashboard/summary?month=YYYY-MM` | Get the authenticated user's monthly financial summary |
+| GET | `/api/budgets?month=YYYY-MM` | List the authenticated user's category budgets and spending |
+| POST | `/api/budgets` | Create a monthly category spending limit |
+| PATCH | `/api/budgets/:budgetId` | Update an owned budget limit |
+| DELETE | `/api/budgets/:budgetId` | Delete an owned budget |
 
 Registration and login accept JSON. Registration requires `name`, `email`, and `password`; login requires `email` and `password`. Authenticated requests send `Authorization: Bearer <token>`. Email is trimmed and lowercased. Passwords are stored as bcrypt hashes. Access tokens use HS256, include issuer/audience checks, and expire after the configured interval.
 
@@ -91,9 +95,13 @@ Transaction requests require a bearer token. Create requests accept `type` (`inc
 
 The dashboard summary endpoint requires a bearer token. `month` is optional, defaults to the current UTC month, and uses `YYYY-MM`. The response contains monthly income, expenses, net and transaction count; expense totals by category; and the five latest transactions for that user. Monthly totals are returned as integer minor-unit strings to preserve precision. The aggregation scopes records to the authenticated user's ID before computing any totals.
 
+Budget endpoints require a bearer token. Listing accepts an optional `month` query in `YYYY-MM` format and defaults to the current UTC month. Create a budget with `{ "month": "YYYY-MM", "category": "Food & Dining", "amountMinor": 25000 }`. Limits are unique by user, month, and expense category; amounts are positive integer minor units. Listing returns each limit, monthly expense total, and signed remaining amount as exact integer strings. A negative remaining amount indicates overspending. Month boundaries use UTC and the server derives ownership only from the JWT.
+
 ## Postman collection
 
 From the repository root, run `node server/scripts/generate-postman-environment.js`. It reads the server's local JWT secret and writes `postman/FinTrack Local.postman_environment.json`, containing an already-expired test token but never the secret. The generated file is ignored by Git. Import that file and `postman/FinTrack Authentication.postman_collection.json` into Postman, select the `FinTrack Local` environment, and run the collection from top to bottom. Do not export or share the generated environment.
+
+After running the authentication collection, run `postman/FinTrack Budgets.postman_collection.json` using the same environment. It exercises authenticated budget creation, duplicate and invalid requests, listing, user isolation, updating, cross-user rejection, and deletion.
 
 The collection checks registration, duplicate and invalid registration, login, incorrect credentials, missing/invalid/expired tokens, profile retrieval, password-hash omission, and user isolation. It creates two synthetic `example.com` users per run.
 
@@ -113,6 +121,14 @@ npm run test:dashboard
 
 This script covers month validation and boundaries, monthly totals, category aggregation, recent transactions, empty months, authenticated-user isolation, and MongoDB persistence. It removes only its own test users and transactions afterward.
 
+Run the budget API and MongoDB integration checks from `server/` while the API and MongoDB are running:
+
+```powershell
+npm run test:budgets
+```
+
+The budget checks cover validation, duplicate limits, UTC expense aggregation, over-budget balances, user isolation, CRUD ownership, and MongoDB persistence. Cleanup is scoped to the synthetic test users and their generated records.
+
 ## MongoDB verification
 
 In Compass, connect to `mongodb://127.0.0.1:27017`, open the `fintrack_dev` database, and inspect the `users` collection. The `passwordHash` field contains bcrypt output; API responses omit it. A local shell check is:
@@ -126,8 +142,9 @@ mongosh 'mongodb://127.0.0.1:27017/fintrack_dev' --eval "db.users.find({}, {name
 - JWTs are held in browser `sessionStorage`; they are cleared when the tab session ends. This is suitable for the local MVP, but JavaScript-accessible storage can be exposed by a future cross-site scripting flaw.
 - There is no refresh-token flow, email verification, password reset, or account recovery.
 - Transaction amounts use two decimal minor units but have no stored currency code or conversion support. Transaction history is currently unpaginated.
+- Budgets are monthly category limits; they do not roll forward automatically and use the same two-decimal minor-unit convention without a stored currency code.
 - Authentication rate limits use an in-memory per-process store and reset when the API restarts.
 - The API binds to loopback for local development. It is not configured for deployment.
-- Budgets and reports remain for later milestones.
+- Financial reports remain for a later milestone.
 
 Create a production frontend build with `npm run build` from `client/`.

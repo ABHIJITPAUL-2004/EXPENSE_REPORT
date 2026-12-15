@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import AuthPage from './components/AuthPage.jsx';
+import BudgetPage from './components/BudgetPage.jsx';
 import DashboardPage from './components/DashboardPage.jsx';
 import TransactionsPage from './components/TransactionsPage.jsx';
 import { getCurrentUser } from './services/authApi.js';
@@ -61,7 +62,7 @@ export default function App() {
     onSignOut: handleSignOut,
   };
 
-  return activePage === 'transactions'
-    ? <TransactionsPage {...pageProps} />
-    : <DashboardPage {...pageProps} />;
+  if (activePage === 'transactions') return <TransactionsPage {...pageProps} />;
+  if (activePage === 'budgets') return <BudgetPage {...pageProps} />;
+  return <DashboardPage {...pageProps} />;
 }

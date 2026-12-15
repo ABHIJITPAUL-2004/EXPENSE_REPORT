@@ -53,6 +53,7 @@ export default function DashboardPage({ token, user, onSignOut, onNavigate }) {
         <nav className="app-navigation" aria-label="Main navigation">
           <button className="nav-button nav-button--active" type="button" aria-current="page">Dashboard</button>
           <button className="nav-button" type="button" onClick={() => onNavigate('transactions')}>Transactions</button>
+          <button className="nav-button" type="button" onClick={() => onNavigate('budgets')}>Budgets</button>
         </nav>
         <div className="topbar-account">
           <span className="account-name">{user.name}</span>

@@ -5,22 +5,8 @@ import {
   listTransactions,
   updateTransaction,
 } from '../services/authApi.js';
-
-const categories = [
-  'Food & Dining',
-  'Transportation',
-  'Housing',
-  'Utilities',
-  'Healthcare',
-  'Shopping',
-  'Entertainment',
-  'Education',
-  'Salary',
-  'Freelance',
-  'Investment',
-  'Gifts',
-  'Other',
-];
+import { transactionCategories } from '../constants/categories.js';
+import { formatMinorUnits, minorUnitsToInputString, parseMinorUnits } from '../utils/money.js';
 
 function localDate() {
   const date = new Date();
@@ -30,22 +16,6 @@ function localDate() {
 
 function emptyForm() {
   return { type: 'expense', amount: '', category: 'Food & Dining', date: localDate(), description: '' };
-}
-
-function toMinorUnits(value) {
-  const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(value.trim());
-  if (!match) throw new Error('Enter a positive amount with no more than two decimal places.');
-
-  const minorUnits = BigInt(match[1]) * 100n + BigInt((match[2] || '').padEnd(2, '0') || '0');
-  if (minorUnits < 1n || minorUnits > BigInt(Number.MAX_SAFE_INTEGER)) {
-    throw new Error('Enter an amount within the supported range.');
-  }
-  return Number(minorUnits);
-}
-
-function formatAmount(amountMinor) {
-  return new Intl.NumberFormat(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-    .format(amountMinor / 100);
 }
 
 export default function TransactionsPage({ token, user, onSignOut, onNavigate }) {
@@ -91,7 +61,7 @@ export default function TransactionsPage({ token, user, onSignOut, onNavigate })
     setEditingId(transaction.id);
     setForm({
       type: transaction.type,
-      amount: (transaction.amountMinor / 100).toFixed(2),
+      amount: minorUnitsToInputString(transaction.amountMinor),
       category: transaction.category,
       date: transaction.date,
       description: transaction.description,
@@ -116,7 +86,7 @@ export default function TransactionsPage({ token, user, onSignOut, onNavigate })
     try {
       const values = {
         type: form.type,
-        amountMinor: toMinorUnits(form.amount),
+        amountMinor: parseMinorUnits(form.amount),
         category: form.category,
         date: form.date,
         description: form.description,
@@ -164,6 +134,7 @@ export default function TransactionsPage({ token, user, onSignOut, onNavigate })
         <nav className="app-navigation" aria-label="Main navigation">
           <button className="nav-button" type="button" onClick={() => onNavigate('dashboard')}>Dashboard</button>
           <button className="nav-button nav-button--active" type="button" aria-current="page">Transactions</button>
+          <button className="nav-button" type="button" onClick={() => onNavigate('budgets')}>Budgets</button>
         </nav>
         <div className="topbar-account">
           <span className="account-name">{user.name}</span>
@@ -209,7 +180,7 @@ export default function TransactionsPage({ token, user, onSignOut, onNavigate })
           <label className="form-field">
             <span>Category</span>
             <select value={form.category} onChange={(event) => updateForm('category', event.target.value)}>
-              {categories.map((category) => <option key={category} value={category}>{category}</option>)}
+              {transactionCategories.map((category) => <option key={category} value={category}>{category}</option>)}
             </select>
           </label>
           <label className="form-field">
@@ -259,7 +230,7 @@ export default function TransactionsPage({ token, user, onSignOut, onNavigate })
             <span>Category</span>
             <select value={filters.category} onChange={(event) => updateFilter('category', event.target.value)}>
               <option value="">All categories</option>
-              {categories.map((category) => <option key={category} value={category}>{category}</option>)}
+              {transactionCategories.map((category) => <option key={category} value={category}>{category}</option>)}
             </select>
           </label>
           <label className="form-field">
@@ -290,7 +261,7 @@ export default function TransactionsPage({ token, user, onSignOut, onNavigate })
                   <span>{transaction.category} <span aria-hidden="true">·</span> {transaction.date}</span>
                 </div>
                 <span className={`transaction-amount transaction-amount--${transaction.type}`}>
-                  {transaction.type === 'income' ? '+' : '−'}{formatAmount(transaction.amountMinor)}
+                  {transaction.type === 'income' ? '+' : '−'}{formatMinorUnits(transaction.amountMinor)}
                 </span>
                 <div className="transaction-row-actions">
                   <button className="text-button" type="button" onClick={() => startEditing(transaction)}>Edit</button>

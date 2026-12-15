@@ -16,6 +16,10 @@ export const transactionCategories = [
   'Other',
 ];
 
+export const expenseCategories = transactionCategories.filter(
+  (category) => !['Salary', 'Freelance', 'Investment'].includes(category),
+);
+
 const transactionSchema = new mongoose.Schema(
   {
     userId: {

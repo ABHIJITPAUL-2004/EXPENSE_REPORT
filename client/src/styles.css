@@ -263,9 +263,72 @@ h1 { max-width: 600px; margin: 0; font-family: 'Segoe UI', system-ui, sans-serif
 
 .recent-empty { margin-top: 18px; }
 
+.budget-heading { display: flex; align-items: end; justify-content: space-between; gap: 24px; padding: 42px 0 25px; }
+
+.budget-heading h1 { font-size: clamp(34px, 5vw, 44px); }
+
+.budget-heading .intro { margin: 11px 0 0; }
+
+.budget-layout { display: grid; grid-template-columns: minmax(250px, 0.8fr) minmax(0, 1.5fr); align-items: start; gap: 18px; }
+
+.budget-form-card { padding: 23px; border: 1px solid #e2e9e1; border-radius: 14px; background: #fff; box-shadow: 0 8px 23px #173d2808; }
+
+.budget-form-card h2, .budget-list-heading h2 { margin: 0; color: #223128; font-size: 19px; letter-spacing: -0.35px; }
+
+.budget-form-month { margin: 9px 0 0; color: #7b887f; font-size: 12px; }
+
+.budget-form { display: grid; gap: 16px; margin-top: 20px; }
+
+.budget-form .form-field input, .budget-form .form-field select { width: 100%; min-height: 43px; padding: 0 11px; border: 1px solid #d7e0d7; border-radius: 8px; outline: none; color: #17231d; background: #fff; font-size: 14px; }
+
+.budget-form .form-field input:focus, .budget-form .form-field select:focus { border-color: #398668; box-shadow: 0 0 0 3px #176b4b1c; }
+
+.budget-form .form-field input[readonly] { background: #f7f9f6; }
+
+.budget-form-actions { display: flex; justify-content: flex-end; gap: 9px; }
+
+.budget-message { margin-bottom: 15px; }
+
+.budget-list-section { min-width: 0; }
+
+.budget-list-heading { margin: 0 0 16px; }
+
+.budget-list-heading .eyebrow { margin-bottom: 7px; }
+
+.budget-count { color: #7b887f; font-size: 12px; }
+
+.budget-list { display: grid; gap: 11px; margin: 0; padding: 0; list-style: none; }
+
+.budget-card { display: grid; gap: 13px; padding: 18px 19px; border: 1px solid #e2e9e1; border-radius: 13px; background: #fff; box-shadow: 0 8px 23px #173d2808; }
+
+.budget-card-heading { display: flex; align-items: start; justify-content: space-between; gap: 12px; }
+
+.budget-card-heading h3 { margin: 0; color: #26342b; font-size: 15px; }
+
+.budget-card-heading p { margin: 5px 0 0; color: #7b887f; font-size: 12px; }
+
+.budget-status { color: #176b4b; font-size: 12px; font-weight: 700; text-align: right; }
+
+.budget-status--over { color: #a13f34; }
+
+.budget-progress { height: 9px; overflow: hidden; border-radius: 20px; background: #eef2ed; }
+
+.budget-progress-fill { display: block; height: 100%; border-radius: inherit; background: #3a9a67; transition: width 180ms ease; }
+
+.budget-progress-fill--over { background: #d27560; }
+
+.budget-card-meta { display: flex; justify-content: space-between; gap: 10px; color: #748178; font-size: 11px; }
+
+.budget-card-actions { display: flex; justify-content: flex-end; gap: 14px; }
+
+.budget-empty { background: #fff; }
+
 @media (max-width: 560px) {
   .page-shell { width: min(100% - 32px, 1040px); }
-  .topbar { height: 72px; }
+  .topbar { height: auto; min-height: 72px; flex-wrap: wrap; row-gap: 7px; padding: 9px 0; }
+  .brand { order: 1; }
+  .topbar-account { order: 2; }
+  .app-navigation { order: 3; flex: 1 0 100%; justify-content: center; }
   .environment-label { font-size: 9px; letter-spacing: 0.9px; }
   .auth-card, .profile-card { padding: 38px 0; }
   h1 { letter-spacing: -1.5px; }
@@ -294,4 +357,8 @@ h1 { max-width: 600px; margin: 0; font-family: 'Segoe UI', system-ui, sans-serif
   .dashboard-charts { grid-template-columns: 1fr; gap: 10px; margin-top: 10px; }
   .dashboard-panel { padding: 18px 16px; }
   .recent-row { grid-template-columns: 34px minmax(0, 1fr) auto; gap: 9px; }
+  .budget-heading { align-items: stretch; flex-direction: column; gap: 4px; padding: 32px 0 20px; }
+  .budget-layout { grid-template-columns: 1fr; gap: 22px; }
+  .budget-form-card { padding: 19px 16px; }
+  .budget-card { padding: 16px; }
 }
