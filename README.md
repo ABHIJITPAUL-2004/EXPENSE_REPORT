@@ -1,0 +1,122 @@
+# FinTrack
+
+FinTrack is a local personal finance management project built with React, Express, and MongoDB.
+
+## Current milestone
+
+Authentication, user management, and transaction management are implemented: account registration, login, JWT-protected profile retrieval, input validation, password hashing, authentication rate limits, and per-user income/expense records. Budgets and reports are not implemented.
+
+## Requirements
+
+- Node.js 22.12 or newer
+- npm
+- MongoDB Community Server running locally as the `MongoDB` Windows service
+- MongoDB Shell (`mongosh`) for database checks
+- Postman Desktop for the included API collection
+
+MongoDB Community Server can be installed as a Windows service with the official Windows installer. MongoDB Shell (`mongosh`) is installed separately. MongoDB Compass can inspect local collections. See the [MongoDB Windows installation guide](https://www.mongodb.com/docs/manual/administration/install-mongodb-on-windows/), [mongosh installation guide](https://www.mongodb.com/docs/mongodb-shell/install/), and [Compass download page](https://www.mongodb.com/try/download/compass).
+
+## Configure the server
+
+Create `server/.env` from the root template if it does not already exist. The following commands preserve any existing MongoDB URI and other local settings while replacing the JWT values without adding duplicate keys:
+
+```powershell
+if (-not (Test-Path server/.env)) { Copy-Item .env.example server/.env }
+$jwtSecret = node -p "require('node:crypto').randomBytes(32).toString('hex')"
+$envLines = @(Get-Content server/.env | Where-Object { $_ -notmatch '^JWT_SECRET=' -and $_ -notmatch '^JWT_EXPIRES_IN=' })
+$envLines += "JWT_SECRET=$jwtSecret"
+$envLines += 'JWT_EXPIRES_IN=1h'
+Set-Content -Path server/.env -Value $envLines -Encoding utf8
+```
+
+The default local settings are:
+
+```dotenv
+PORT=5000
+MONGODB_URI=mongodb://127.0.0.1:27017/fintrack_dev
+CLIENT_ORIGIN=http://localhost:5173
+JWT_SECRET=<64-character hexadecimal output from the setup command>
+JWT_EXPIRES_IN=1h
+```
+
+The server accepts a 64-character hexadecimal JWT secret with sufficient character distribution, generated above from 32 cryptographically random bytes. It rejects placeholders, weak values, and invalid or overlong expiration intervals. `JWT_EXPIRES_IN` accepts positive integer durations in seconds, minutes, hours, or days, up to 30 days. The `.env` file is ignored by Git. Never commit it or share the JWT secret. Rerunning the setup commands rotates the key and invalidates existing JWTs.
+
+## Install dependencies
+
+```powershell
+cd server
+npm ci
+```
+
+In a second terminal, from the repository root:
+
+```powershell
+cd client
+npm ci
+```
+
+## Start the application
+
+Make sure the MongoDB service is running, then start the API from `server/`:
+
+```powershell
+npm run dev
+```
+
+Start the frontend from `client/` in another terminal:
+
+```powershell
+npm run dev
+```
+
+Open <http://localhost:5173>. The API listens at <http://127.0.0.1:5000>.
+
+## API endpoints
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| GET | `/api/health` | API and database readiness |
+| POST | `/api/auth/register` | Create an account and return a JWT |
+| POST | `/api/auth/login` | Verify credentials and return a JWT |
+| GET | `/api/auth/me` | Return the authenticated user's profile |
+| POST | `/api/transactions` | Create an income or expense transaction |
+| GET | `/api/transactions` | List the authenticated user's transactions |
+| PATCH | `/api/transactions/:transactionId` | Edit an owned transaction |
+| DELETE | `/api/transactions/:transactionId` | Delete an owned transaction |
+
+Registration and login accept JSON. Registration requires `name`, `email`, and `password`; login requires `email` and `password`. Authenticated requests send `Authorization: Bearer <token>`. Email is trimmed and lowercased. Passwords are stored as bcrypt hashes. Access tokens use HS256, include issuer/audience checks, and expire after the configured interval.
+
+Transaction requests require a bearer token. Create requests accept `type` (`income` or `expense`), positive integer `amountMinor`, `category`, `date` (`YYYY-MM-DD`), and optional `description`. Amounts are represented in integer hundredths of a currency unit; the application does not yet store a currency code. Categories are Food & Dining, Transportation, Housing, Utilities, Healthcare, Shopping, Entertainment, Education, Salary, Freelance, Investment, Gifts, and Other. List filters are optional `type`, `category`, `fromDate`, and `toDate`; date bounds are inclusive. The server derives ownership exclusively from the JWT; owner IDs are not accepted in transaction input or filters.
+
+## Postman collection
+
+From the repository root, run `node server/scripts/generate-postman-environment.js`. It reads the server's local JWT secret and writes `postman/FinTrack Local.postman_environment.json`, containing an already-expired test token but never the secret. The generated file is ignored by Git. Import that file and `postman/FinTrack Authentication.postman_collection.json` into Postman, select the `FinTrack Local` environment, and run the collection from top to bottom. Do not export or share the generated environment.
+
+The collection checks registration, duplicate and invalid registration, login, incorrect credentials, missing/invalid/expired tokens, profile retrieval, password-hash omission, and user isolation. It creates two synthetic `example.com` users per run.
+
+With the API and MongoDB running, execute the transaction integration checks from `server/`:
+
+```powershell
+npm run test:transactions
+```
+
+The script covers authenticated CRUD, filters, validation, missing authentication, cross-user attempts, and direct MongoDB persistence. It deletes only its own temporary test transactions and users when it finishes.
+
+## MongoDB verification
+
+In Compass, connect to `mongodb://127.0.0.1:27017`, open the `fintrack_dev` database, and inspect the `users` collection. The `passwordHash` field contains bcrypt output; API responses omit it. A local shell check is:
+
+```powershell
+mongosh 'mongodb://127.0.0.1:27017/fintrack_dev' --eval "db.users.find({}, {name:1,email:1,createdAt:1}).limit(10).forEach(printjson)"
+```
+
+## Current limitations
+
+- JWTs are held in browser `sessionStorage`; they are cleared when the tab session ends. This is suitable for the local MVP, but JavaScript-accessible storage can be exposed by a future cross-site scripting flaw.
+- There is no refresh-token flow, email verification, password reset, or account recovery.
+- Transaction amounts use two decimal minor units but have no stored currency code or conversion support. Transaction history is currently unpaginated.
+- Authentication rate limits use an in-memory per-process store and reset when the API restarts.
+- The API binds to loopback for local development. It is not configured for deployment.
+- Budgets, reports, and dashboards remain for later milestones.
+
+Create a production frontend build with `npm run build` from `client/`.

@@ -1,0 +1,323 @@
+{
+  "info": {
+    "_postman_id": "f178da30-9f5a-46bb-a848-d92e5ca6c7d9",
+    "name": "FinTrack Authentication",
+    "description": "Local registration, login, token validation, profile, and user-isolation checks. Uses synthetic example.com accounts. Select the matching local environment before running.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "01 - Register primary user",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const runId = `${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;",
+              "pm.environment.set('runId', runId);",
+              "pm.environment.set('primaryEmail', `fintrack.primary.${runId}@EXAMPLE.COM`);",
+              "pm.environment.set('secondaryEmail', `fintrack.secondary.${runId}@example.com`);",
+              "pm.environment.set('testPassword', 'FinTrack-Local-2026!');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Registration returns 201 and a bearer token', function () {",
+              "  pm.response.to.have.status(201);",
+              "  const body = pm.response.json();",
+              "  pm.expect(body.token).to.be.a('string').and.not.empty;",
+              "  pm.expect(body.user).to.have.property('id');",
+              "  pm.expect(body.user.email).to.eql(pm.environment.get('primaryEmail').toLowerCase());",
+              "  pm.expect(JSON.stringify(body)).not.to.include('passwordHash');",
+              "  pm.environment.set('primaryUserId', body.user.id);",
+              "  pm.environment.set('primaryToken', body.token);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"FinTrack Test User\",\n  \"email\": \"  {{primaryEmail}}  \",\n  \"password\": \"{{testPassword}}\"\n}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/auth/register"
+      }
+    },
+    {
+      "name": "02 - Reject duplicate normalized email",
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('Duplicate normalized email returns 409', function () {",
+            "  pm.response.to.have.status(409);",
+            "  pm.expect(pm.response.json().error.code).to.eql('EMAIL_IN_USE');",
+            "});"
+          ]
+        }
+      }],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Another Name\",\n  \"email\": \"{{primaryEmail}}\",\n  \"password\": \"{{testPassword}}\"\n}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/auth/register"
+      }
+    },
+    {
+      "name": "03 - Reject invalid registration",
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('Invalid registration returns validation details', function () {",
+            "  pm.response.to.have.status(400);",
+            "  const error = pm.response.json().error;",
+            "  pm.expect(error.code).to.eql('VALIDATION_ERROR');",
+            "  pm.expect(error.details.length).to.be.greaterThan(0);",
+            "});"
+          ]
+        }
+      }],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"\",\n  \"email\": \"not-an-email\",\n  \"password\": \"short\"\n}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/auth/register"
+      }
+    },
+    {
+      "name": "04 - Login primary user",
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('Valid credentials return 200 and a JWT', function () {",
+            "  pm.response.to.have.status(200);",
+            "  const body = pm.response.json();",
+            "  pm.expect(body.token).to.be.a('string').and.not.empty;",
+            "  pm.expect(body.user.email).to.eql(pm.environment.get('primaryEmail').toLowerCase());",
+            "  pm.expect(JSON.stringify(body)).not.to.include('passwordHash');",
+            "  pm.environment.set('primaryToken', body.token);",
+            "});"
+          ]
+        }
+      }],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{primaryEmail}}\",\n  \"password\": \"{{testPassword}}\"\n}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/auth/login"
+      }
+    },
+    {
+      "name": "05 - Reject incorrect password",
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('Incorrect password returns the generic credential error', function () {",
+            "  pm.response.to.have.status(401);",
+            "  pm.expect(pm.response.json().error.code).to.eql('INVALID_CREDENTIALS');",
+            "  pm.expect(pm.response.json().error.message).to.eql('Invalid email or password.');",
+            "});"
+          ]
+        }
+      }],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{primaryEmail}}\",\n  \"password\": \"Definitely-Wrong-Password!\"\n}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/auth/login"
+      }
+    },
+    {
+      "name": "06 - Reject missing token",
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('Missing token returns 401', function () {",
+            "  pm.response.to.have.status(401);",
+            "  pm.expect(pm.response.json().error.code).to.eql('AUTH_REQUIRED');",
+            "});"
+          ]
+        }
+      }],
+      "request": { "method": "GET", "url": "{{baseUrl}}/auth/me" }
+    },
+    {
+      "name": "07 - Reject invalid token",
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('Malformed token returns 401', function () {",
+            "  pm.response.to.have.status(401);",
+            "  pm.expect(pm.response.json().error.code).to.eql('INVALID_TOKEN');",
+            "});"
+          ]
+        }
+      }],
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer not-a-valid-jwt" }],
+        "url": "{{baseUrl}}/auth/me"
+      }
+    },
+    {
+      "name": "08 - Reject expired token",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Expired token returns the expiration-specific error', function () {",
+              "  pm.response.to.have.status(401);",
+              "  pm.expect(pm.response.json().error.code).to.eql('TOKEN_EXPIRED');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{expiredToken}}" }],
+        "url": "{{baseUrl}}/auth/me"
+      }
+    },
+    {
+      "name": "09 - Retrieve primary profile",
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('Authenticated profile contains only the current user fields', function () {",
+            "  pm.response.to.have.status(200);",
+            "  const body = pm.response.json();",
+            "  pm.expect(body.user.id).to.eql(pm.environment.get('primaryUserId'));",
+            "  pm.expect(body.user.email).to.eql(pm.environment.get('primaryEmail').toLowerCase());",
+            "  pm.expect(JSON.stringify(body)).not.to.include('passwordHash');",
+            "});"
+          ]
+        }
+      }],
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{primaryToken}}" }],
+        "url": "{{baseUrl}}/auth/me"
+      }
+    },
+    {
+      "name": "10 - Register second user",
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('Second user registers with a distinct account', function () {",
+            "  pm.response.to.have.status(201);",
+            "  const body = pm.response.json();",
+            "  pm.expect(body.user.email).to.eql(pm.environment.get('secondaryEmail'));",
+            "  pm.expect(body.user.id).not.to.eql(pm.environment.get('primaryUserId'));",
+            "  pm.environment.set('secondaryUserId', body.user.id);",
+            "});"
+          ]
+        }
+      }],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"FinTrack Second Test User\",\n  \"email\": \"{{secondaryEmail}}\",\n  \"password\": \"{{testPassword}}\"\n}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/auth/register"
+      }
+    },
+    {
+      "name": "11 - Login second user",
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('Second user gets an independent token', function () {",
+            "  pm.response.to.have.status(200);",
+            "  const body = pm.response.json();",
+            "  pm.expect(body.user.id).to.eql(pm.environment.get('secondaryUserId'));",
+            "  pm.expect(body.token).to.be.a('string').and.not.empty;",
+            "  pm.environment.set('secondaryToken', body.token);",
+            "});"
+          ]
+        }
+      }],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{secondaryEmail}}\",\n  \"password\": \"{{testPassword}}\"\n}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/auth/login"
+      }
+    },
+    {
+      "name": "12 - Enforce profile user isolation",
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('Profile identity comes from token, not a supplied userId', function () {",
+            "  pm.response.to.have.status(200);",
+            "  const returnedUser = pm.response.json().user;",
+            "  pm.expect(returnedUser.id).to.eql(pm.environment.get('secondaryUserId'));",
+            "  pm.expect(returnedUser.email).to.eql(pm.environment.get('secondaryEmail'));",
+            "  pm.expect(returnedUser.id).not.to.eql(pm.environment.get('primaryUserId'));",
+            "});"
+          ]
+        }
+      }],
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{secondaryToken}}" }],
+        "url": "{{baseUrl}}/auth/me?userId={{primaryUserId}}"
+      }
+    }
+  ]
+}
