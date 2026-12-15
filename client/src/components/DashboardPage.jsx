@@ -68,7 +68,7 @@ export default function DashboardPage({ token, user, onSignOut, onNavigate }) {
         </div>
         <label className="month-picker">
           <span>Summary month</span>
-          <input aria-label="Summary month" type="month" value={month} onChange={(event) => setMonth(event.target.value)} />
+          <input aria-label="Summary month" type="month" value={month} onChange={(event) => setMonth(event.target.value || currentMonth())} />
         </label>
       </section>
 

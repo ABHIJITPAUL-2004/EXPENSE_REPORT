@@ -45,11 +45,5 @@ export async function login(request, response) {
 }
 
 export async function currentUser(request, response) {
-  const user = await User.findById(request.auth.userId).select('_id name email createdAt');
-
-  if (!user) {
-    throw new HttpError(401, 'AUTH_USER_NOT_FOUND', 'The account for this token no longer exists.');
-  }
-
-  return response.status(200).json({ user: toPublicUser(user) });
+  return response.status(200).json({ user: toPublicUser(request.auth.user) });
 }

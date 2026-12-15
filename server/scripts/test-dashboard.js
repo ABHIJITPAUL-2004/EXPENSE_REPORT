@@ -61,6 +61,14 @@ try {
   const primary = await register('primary');
   const secondary = await register('secondary');
 
+  const activeProfile = await request('GET', '/auth/me', { token: primary.token });
+  check(
+    'Active token returns its profile without password data',
+    activeProfile.response.status === 200
+      && activeProfile.payload.user.id === primary.user.id
+      && !Object.hasOwn(activeProfile.payload.user, 'passwordHash'),
+  );
+
   let result = await request('GET', dashboardPath(month));
   check('Dashboard summary requires authentication', result.response.status === 401);
 
@@ -137,6 +145,28 @@ try {
       && otherUserSummary.payload.totals.expenseMinor === '0'
       && primarySummary.payload.totals.incomeMinor === '100000'
       && !primarySummary.payload.recentTransactions.some((transaction) => transaction.description === 'Other user income'),
+  );
+
+  await User.deleteOne({ _id: primary.user.id });
+  const deletedUserDashboard = await request('GET', dashboardPath(month), { token: primary.token });
+  check(
+    'Reject dashboard access when the token owner no longer exists',
+    deletedUserDashboard.response.status === 401
+      && deletedUserDashboard.payload.error?.code === 'AUTH_USER_NOT_FOUND',
+  );
+
+  const deletedUserProfile = await request('GET', '/auth/me', { token: primary.token });
+  check(
+    'Reject profile access when the token owner no longer exists',
+    deletedUserProfile.response.status === 401
+      && deletedUserProfile.payload.error?.code === 'AUTH_USER_NOT_FOUND',
+  );
+
+  const deletedUserTransactions = await request('GET', '/transactions', { token: primary.token });
+  check(
+    'Reject transaction access when the token owner no longer exists',
+    deletedUserTransactions.response.status === 401
+      && deletedUserTransactions.payload.error?.code === 'AUTH_USER_NOT_FOUND',
   );
 
   console.log(`Dashboard integration checks passed: ${checks.length}/${checks.length}.`);
