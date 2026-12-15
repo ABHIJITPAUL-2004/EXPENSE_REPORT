@@ -2,6 +2,41 @@
 
 FinTrack is a local personal finance management project built with React, Express, and MongoDB.
 
+## Purpose and objectives
+
+FinTrack gives an individual a private place to record income and expenses, review monthly cash flow, set category spending limits, and examine date-filtered financial activity. The project demonstrates a full-stack MERN workflow with authenticated, user-scoped records and precise monetary totals.
+
+## Architecture
+
+```text
+React 19 + Vite (localhost:5173)
+        │ JSON over HTTP; JWT bearer token
+        ▼
+Express 5 API (127.0.0.1:5000)
+        │ Mongoose
+        ▼
+MongoDB Community Server (fintrack_dev)
+```
+
+The API derives the owner of every private record from the verified JWT. Transaction amounts and budget limits are stored as integer minor units. Dashboard, budget, and report aggregations preserve integer precision and use UTC date boundaries.
+
+## Project structure
+
+```text
+client/src/components/   Authentication, dashboard, transactions, budgets, reports
+client/src/services/     API requests
+client/src/utils/         Exact money formatting
+server/src/controllers/  API handlers and aggregation logic
+server/src/middleware/   Authentication, validation, rate limits, errors
+server/src/models/       User, transaction, and budget schemas
+server/src/routes/       Express route definitions
+server/src/validators/   Request schemas
+server/scripts/          MongoDB-backed integration checks
+postman/                 API collections and environment generator
+screenshots/             Genuine local application evidence
+docs/                    QA and test record
+```
+
 ## Current milestone
 
 Authentication, user management, transaction management, a monthly dashboard, monthly category budgets, and date-filtered financial reports are implemented. Budget limits are tracked against each user's actual expenses for the selected UTC month.
@@ -150,6 +185,27 @@ In Compass, connect to `mongodb://127.0.0.1:27017`, open the `fintrack_dev` data
 mongosh 'mongodb://127.0.0.1:27017/fintrack_dev' --eval "db.users.find({}, {name:1,email:1,createdAt:1}).limit(10).forEach(printjson)"
 ```
 
+## Data and security
+
+MongoDB stores users in `users`, transactions in `transactions`, and category budgets in `budgets`. Documents are scoped by `userId`; unique indexes prevent duplicate normalized email addresses and duplicate user/month/category budgets. Passwords are bcrypt hashes and are excluded from public user serialization. JWT signing keys belong only in the ignored `server/.env` file. The sample template contains no usable secret. Never commit generated Postman environments or credentials.
+
+## Screenshots
+
+These are genuine captures of the running local app using synthetic demonstration data. The Compass image is filtered to the demonstration user and omits email and password hash fields.
+
+- [Sign-in screen](screenshots/01-login.png)
+- [Registration screen](screenshots/02-registration.png)
+- [Populated dashboard](screenshots/03-dashboard.png)
+- [Transaction management](screenshots/04-transactions.png)
+- [Add transaction form](screenshots/05-add-transaction.png)
+- [Transaction history](screenshots/06-transaction-history.png)
+- [Budget management](screenshots/07-budgets.png)
+- [Reports and analytics](screenshots/08-reports.png)
+- [390px mobile dashboard](screenshots/09-mobile-view.png)
+- [MongoDB Compass demo user](screenshots/10-mongodb-compass.png)
+
+Postman collections are included above and API behavior was verified by the integration suites listed in [the QA record](docs/TESTING.md). No Postman screenshot is included because the available Postman window was occupied by an unrelated unsaved request and pending review panel; that request was left untouched. Code0 evidence is also unavailable in this environment: no Code0 executable or VS Code extension was installed, and no substitute evidence was fabricated.
+
 ## Current limitations
 
 - JWTs are held in browser `sessionStorage`; they are cleared when the tab session ends. This is suitable for the local MVP, but JavaScript-accessible storage can be exposed by a future cross-site scripting flaw.
@@ -158,6 +214,6 @@ mongosh 'mongodb://127.0.0.1:27017/fintrack_dev' --eval "db.users.find({}, {name
 - Budgets are monthly category limits; they do not roll forward automatically and use the same two-decimal minor-unit convention without a stored currency code.
 - Authentication rate limits use an in-memory per-process store and reset when the API restarts.
 - The API binds to loopback for local development. It is not configured for deployment.
-- Financial reports remain for a later milestone.
+- There is no automated browser end-to-end test suite; API integration scripts and a production build are available.
 
 Create a production frontend build with `npm run build` from `client/`.
