@@ -377,19 +377,27 @@ h1 { max-width: 600px; margin: 0; font-family: 'Segoe UI', system-ui, sans-serif
 
 .report-trend-values span { white-space: nowrap; }
 
-.report-category-list { display: grid; gap: 16px; margin: 22px 0 0; padding: 0; list-style: none; }
+.report-category-pie { width: min(100%, 300px); margin: 8px auto 0; }
+
+.report-category-pie svg { display: block; width: 100%; overflow: visible; }
+
+.report-category-pie figcaption { margin-top: -1px; color: #89948c; font-size: 10px; text-align: center; }
+
+.report-category-list { display: grid; gap: 16px; margin: 16px 0 0; padding: 0; list-style: none; }
 
 .report-category-row { display: grid; gap: 7px; }
 
 .report-category-heading { display: flex; justify-content: space-between; gap: 12px; color: #68766c; font-size: 12px; }
 
-.report-category-heading strong { color: #26342b; font-weight: 650; }
+.report-category-heading strong { display: inline-flex; align-items: center; gap: 7px; color: #26342b; font-weight: 650; }
+
+.report-category-swatch { width: 8px; height: 8px; flex: 0 0 8px; border-radius: 50%; }
 
 .report-category-heading span { color: #26342b; font-variant-numeric: tabular-nums; font-weight: 650; white-space: nowrap; }
 
 .report-category-track { height: 8px; overflow: hidden; border-radius: 20px; background: #eef2ed; }
 
-.report-category-track span { display: block; height: 100%; border-radius: inherit; background: #538c73; }
+.report-category-track span { display: block; height: 100%; border-radius: inherit; transition: width 180ms ease; }
 
 .report-category-row small { color: #89948c; font-size: 10px; }
 

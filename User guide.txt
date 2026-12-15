@@ -1,0 +1,223 @@
+FINTRACK - BEGINNER'S RUNNING GUIDE
+==================================
+
+This guide explains how to install, start, and check FinTrack on Windows.
+Copy each command block into PowerShell. Keep the API and website terminals
+open while you use the app.
+
+Project folder used in these examples:
+C:\Users\abhih\Documents\ChatGPT\EXPENSE MANAGER
+
+If you moved the project, replace that folder path in the commands below.
+
+
+1. WHAT YOU NEED
+----------------
+
+- Windows 10 or 11
+- Node.js 22.12 or newer (npm is included with Node.js)
+- MongoDB Community Server installed as a Windows service
+- An internet connection for the first dependency installation
+
+Check Node.js and npm:
+
+    node --version
+    npm --version
+
+The Node.js version should be v22.12 or newer. If PowerShell says a command
+is not recognized, install Node.js and reopen PowerShell.
+
+
+2. START AND CHECK MONGODB
+--------------------------
+
+Check whether the MongoDB Windows service is running:
+
+    Get-Service -Name MongoDB
+
+The Status should say Running. If it says Stopped, open PowerShell as
+Administrator and run:
+
+    Start-Service -Name MongoDB
+
+Then check the local MongoDB port:
+
+    Test-NetConnection 127.0.0.1 -Port 27017
+
+TcpTestSucceeded should say True. If the MongoDB service or port is missing,
+install/start MongoDB Community Server before continuing.
+
+
+3. PREPARE THE SERVER SETTINGS (FIRST TIME ONLY)
+-----------------------------------------------
+
+The server needs a local settings file and a private signing key. Run this
+once from PowerShell. Do not repeat it each time you start the app: generating
+a new key invalidates existing sign-in sessions.
+
+    Set-Location "C:\Users\abhih\Documents\ChatGPT\EXPENSE MANAGER"
+    if (-not (Test-Path "server\.env")) { Copy-Item ".env.example" "server\.env" }
+    $jwtSecret = node -p "require('node:crypto').randomBytes(32).toString('hex')"
+    $envLines = @(Get-Content "server\.env" | Where-Object { $_ -notmatch '^JWT_SECRET=' -and $_ -notmatch '^JWT_EXPIRES_IN=' })
+    $envLines += "JWT_SECRET=$jwtSecret"
+    $envLines += 'JWT_EXPIRES_IN=1h'
+    Set-Content -Path "server\.env" -Value $envLines -Encoding utf8
+
+This keeps the local MongoDB address and other settings from the example file.
+Never share or upload server\.env; it contains a private key.
+
+If server\.env already has a valid JWT secret and your app has worked before,
+skip this section.
+
+
+4. INSTALL THE PROGRAM FILES (FIRST TIME, OR AFTER AN UPDATE)
+-------------------------------------------------------------
+
+Install the server packages:
+
+    Set-Location "C:\Users\abhih\Documents\ChatGPT\EXPENSE MANAGER\server"
+    npm ci
+
+Install the website packages:
+
+    Set-Location "C:\Users\abhih\Documents\ChatGPT\EXPENSE MANAGER\client"
+    npm ci
+
+Wait for each command to finish. A successful install ends without an npm
+error. If Windows reports EPERM or says it cannot unlink a .node file, stop
+any running app with Ctrl+C, close VS Code if needed, and retry npm ci.
+
+
+5. RUN FINTRACK
+---------------
+
+You need two PowerShell windows. The server and website each run in their own
+window. Leave both windows open while using FinTrack.
+
+WINDOW 1 - START THE API SERVER
+
+    Set-Location "C:\Users\abhih\Documents\ChatGPT\EXPENSE MANAGER\server"
+    npm run dev
+
+Look for a message saying the API is listening at:
+http://127.0.0.1:5000
+
+When MongoDB connects, the terminal also prints:
+"MongoDB connection established."
+
+WINDOW 2 - START THE WEBSITE
+
+    Set-Location "C:\Users\abhih\Documents\ChatGPT\EXPENSE MANAGER\client"
+    npm run dev
+
+Open this address in Chrome or Edge:
+http://localhost:5173
+
+Use localhost exactly as shown. Do not use http://127.0.0.1:5173 in the
+browser; the API is configured to allow the localhost website address.
+
+To stop either program, click its PowerShell window and press Ctrl+C.
+
+
+6. CHECK THAT EVERYTHING IS WORKING
+-----------------------------------
+
+A. Check the MongoDB service:
+
+    Get-Service -Name MongoDB | Select-Object Name, Status
+
+Expected: Status is Running.
+
+B. Check that MongoDB accepts local connections:
+
+    Test-NetConnection 127.0.0.1 -Port 27017
+
+Expected: TcpTestSucceeded is True.
+
+C. Check the API and its MongoDB connection:
+
+    curl.exe -i --max-time 5 http://127.0.0.1:5000/api/health
+
+Working response: HTTP 200 and JSON containing:
+
+    "status": "ok"
+    "database": "connected"
+    "databaseName": "fintrack_dev"
+
+If the response says "degraded" or HTTP 503, the API is running but MongoDB
+has not connected. Check that the MongoDB service is Running, then wait a few
+seconds and repeat the health check. The server retries the connection.
+
+If curl says it could not connect, make sure WINDOW 1 is still running.
+
+D. Check that the website is responding:
+
+    curl.exe -sS -o NUL -w "HTTP %{http_code}`n" --max-time 5 http://localhost:5173
+
+Expected: HTTP 200. If it cannot connect, make sure WINDOW 2 is still running.
+
+E. Check that the production website can be built:
+
+    Set-Location "C:\Users\abhih\Documents\ChatGPT\EXPENSE MANAGER\client"
+    npm run build
+
+Expected: the build finishes and prints "built". This checks the website code;
+it does not start the website. Use npm run dev (Section 5) to run the app.
+
+
+7. COMMON PROBLEMS
+------------------
+
+"Cannot reach the FinTrack API"
+- Check the API health address in Section 6C.
+- Confirm WINDOW 1 is still running.
+- Open the website at http://localhost:5173, not 127.0.0.1:5173.
+
+"MongoDB connection failed" or database is "degraded"
+- Check the MongoDB service and port in Sections 2 and 6.
+- Confirm server\.env exists and MONGODB_URI is:
+  mongodb://127.0.0.1:27017/fintrack_dev
+- Wait a few seconds; the server retries automatically.
+
+"Cannot find package 'dotenv'" or another missing server package
+- Install server dependencies again (Section 4, server commands).
+
+npm ci reports EPERM and cannot remove a .node file
+- Press Ctrl+C in any running FinTrack terminal.
+- Close VS Code if it is still holding the file, then retry npm ci.
+- Restart Windows if the file remains locked. Administrator mode is usually
+  not necessary.
+
+Port 5000 or 5173 is already in use
+- You may already have the API or website running in another PowerShell
+  window. Reuse that window, or stop that app with Ctrl+C before starting it
+  again.
+
+
+8. OPTIONAL API TESTS
+---------------------
+
+These checks require MongoDB and the API server to be running. They create
+temporary test data and clean up their own test records afterward. Run them
+one at a time:
+
+    Set-Location "C:\Users\abhih\Documents\ChatGPT\EXPENSE MANAGER\server"
+    npm run test:transactions
+    npm run test:dashboard
+    npm run test:budgets
+    npm run test:reports
+
+
+QUICK START AFTER FIRST-TIME SETUP
+==================================
+
+1. Make sure MongoDB is Running.
+2. In one PowerShell window, run:
+       Set-Location "C:\Users\abhih\Documents\ChatGPT\EXPENSE MANAGER\server"
+       npm run dev
+3. In a second PowerShell window, run:
+       Set-Location "C:\Users\abhih\Documents\ChatGPT\EXPENSE MANAGER\client"
+       npm run dev
+4. Open http://localhost:5173.
+5. Confirm the API health check says "status": "ok" and
+   "database": "connected".

@@ -26,6 +26,69 @@ function maxForTrend(periods) {
   }, 0n);
 }
 
+const PIE_COLORS = [
+  { top: '#176b4b', side: '#104a36' },
+  { top: '#4d91a3', side: '#356d7a' },
+  { top: '#e0a344', side: '#ad7428' },
+  { top: '#d27560', side: '#9e4e41' },
+  { top: '#687fc0', side: '#495b91' },
+  { top: '#9174b6', side: '#68528a' },
+  { top: '#b28a47', side: '#80632f' },
+  { top: '#65a27d', side: '#477558' },
+  { top: '#bd6b78', side: '#8b4a57' },
+  { top: '#7f8e8a', side: '#596763' },
+];
+
+const PIE_CENTER_X = 160;
+const PIE_CENTER_Y = 84;
+const PIE_RADIUS_X = 132;
+const PIE_RADIUS_Y = 76;
+const PIE_DEPTH = 22;
+
+function piePoint(degrees) {
+  const radians = (degrees - 90) * Math.PI / 180;
+  return {
+    x: PIE_CENTER_X + PIE_RADIUS_X * Math.cos(radians),
+    y: PIE_CENTER_Y + PIE_RADIUS_Y * Math.sin(radians),
+  };
+}
+
+function pieSectorPath(start, end) {
+  if (end - start >= 359.999) {
+    return `M ${PIE_CENTER_X} ${PIE_CENTER_Y} m 0 -${PIE_RADIUS_Y} a ${PIE_RADIUS_X} ${PIE_RADIUS_Y} 0 1 1 0 ${PIE_RADIUS_Y * 2} a ${PIE_RADIUS_X} ${PIE_RADIUS_Y} 0 1 1 0 -${PIE_RADIUS_Y * 2}`;
+  }
+
+  const startPoint = piePoint(start);
+  const endPoint = piePoint(end);
+  const largeArc = end - start > 180 ? 1 : 0;
+  return `M ${PIE_CENTER_X} ${PIE_CENTER_Y} L ${startPoint.x} ${startPoint.y} A ${PIE_RADIUS_X} ${PIE_RADIUS_Y} 0 ${largeArc} 1 ${endPoint.x} ${endPoint.y} Z`;
+}
+
+function buildPieSlices(categories) {
+  const positiveCategories = categories
+    .map((item) => ({ ...item, amount: BigInt(item.amountMinor) }))
+    .filter((item) => item.amount > 0n);
+  const total = positiveCategories.reduce((sum, item) => sum + item.amount, 0n);
+  let cumulative = 0n;
+
+  return positiveCategories.map((item, index) => {
+    const start = Number((cumulative * 360000000n) / total) / 1000000;
+    cumulative += item.amount;
+    const end = index === positiveCategories.length - 1
+      ? 360
+      : Number((cumulative * 360000000n) / total) / 1000000;
+    const colors = PIE_COLORS[index % PIE_COLORS.length];
+
+    return {
+      ...item,
+      color: colors.top,
+      sideColor: colors.side,
+      percentage: Number((item.amount * 10000n) / total) / 100,
+      path: pieSectorPath(start, end),
+    };
+  });
+}
+
 function ReportsNavigation({ user, onNavigate, onSignOut }) {
   return (
     <header className="topbar">
@@ -82,26 +145,71 @@ function CategoryBreakdown({ categories }) {
     return <p className="chart-empty">No expenses in this date range.</p>;
   }
 
+  const slices = buildPieSlices(categories);
+  const total = slices.reduce((sum, item) => sum + item.amount, 0n);
   const largest = categories.reduce((max, item) => {
     const amount = BigInt(item.amountMinor);
     return amount > max ? amount : max;
   }, 0n);
 
   return (
-    <ul className="report-category-list">
-      {categories.map((item) => (
-        <li className="report-category-row" key={item.category}>
-          <div className="report-category-heading">
-            <strong>{item.category}</strong>
-            <span>{formatMinorUnits(item.amountMinor)}</span>
-          </div>
-          <div className="report-category-track" aria-hidden="true">
-            <span style={{ width: `${percentOf(item.amountMinor, largest)}%` }} />
-          </div>
-          <small>{item.transactionCount} {item.transactionCount === 1 ? 'expense' : 'expenses'}</small>
-        </li>
-      ))}
-    </ul>
+    <>
+      <figure className="report-category-pie">
+        <svg viewBox="0 0 320 202" role="img" aria-labelledby="report-pie-title report-pie-description">
+          <title id="report-pie-title">Expenses by category</title>
+          <desc id="report-pie-description">
+            {slices.map((item) => `${item.category}: ${item.percentage}%`).join(', ')}
+          </desc>
+          <ellipse cx={PIE_CENTER_X} cy={PIE_CENTER_Y + PIE_DEPTH + PIE_RADIUS_Y + 1} rx="116" ry="13" fill="#163a2d" opacity="0.12" />
+          {slices.map((item) => (
+            <path
+              key={`${item.category}-side`}
+              d={item.path}
+              transform={`translate(0 ${PIE_DEPTH})`}
+              fill={item.sideColor}
+              stroke={item.sideColor}
+              strokeWidth="1.5"
+              strokeLinejoin="round"
+            />
+          ))}
+          {slices.map((item) => (
+            <path
+              key={item.category}
+              d={item.path}
+              fill={item.color}
+              stroke="#f8fbf8"
+              strokeWidth="1.5"
+              strokeLinejoin="round"
+            />
+          ))}
+        </svg>
+        <figcaption>Share of expenses by category</figcaption>
+      </figure>
+
+      <ul className="report-category-list">
+        {categories.map((item, index) => {
+          const amount = BigInt(item.amountMinor);
+          const slice = slices.find((entry) => entry.category === item.category);
+          const percentage = total > 0n ? Number((amount * 10000n) / total) / 100 : 0;
+
+          return (
+            <li className="report-category-row" key={item.category}>
+              <div className="report-category-heading">
+                <strong>
+                  <span className="report-category-swatch" style={{ backgroundColor: slice?.color || PIE_COLORS[index % PIE_COLORS.length].top }} aria-hidden="true" />
+                  {item.category}
+                </strong>
+                <span>{formatMinorUnits(item.amountMinor)}</span>
+              </div>
+              <div className="report-category-track" aria-hidden="true">
+                <span style={{ width: `${percentOf(item.amountMinor, largest)}%`, backgroundColor: slice?.color || PIE_COLORS[index % PIE_COLORS.length].top }} />
+              </div>
+              <small>{percentage}% · {item.transactionCount} {item.transactionCount === 1 ? 'expense' : 'expenses'}</small>
+            </li>
+          );
+        })}
+      </ul>
+    </>
   );
 }
 
