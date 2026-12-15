@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import AuthPage from './components/AuthPage.jsx';
+import DashboardPage from './components/DashboardPage.jsx';
 import TransactionsPage from './components/TransactionsPage.jsx';
 import { getCurrentUser } from './services/authApi.js';
 
@@ -7,6 +8,7 @@ const tokenStorageKey = 'fintrack.accessToken';
 
 export default function App() {
   const [session, setSession] = useState({ status: 'checking', token: null, user: null });
+  const [activePage, setActivePage] = useState('dashboard');
 
   useEffect(() => {
     let isMounted = true;
@@ -31,6 +33,7 @@ export default function App() {
 
   function handleAuthenticated(result) {
     window.sessionStorage.setItem(tokenStorageKey, result.token);
+    setActivePage('dashboard');
     setSession({ status: 'signed-in', token: result.token, user: result.user });
   }
 
@@ -51,5 +54,14 @@ export default function App() {
     return <AuthPage onAuthenticated={handleAuthenticated} />;
   }
 
-  return <TransactionsPage token={session.token} user={session.user} onSignOut={handleSignOut} />;
+  const pageProps = {
+    token: session.token,
+    user: session.user,
+    onNavigate: setActivePage,
+    onSignOut: handleSignOut,
+  };
+
+  return activePage === 'transactions'
+    ? <TransactionsPage {...pageProps} />
+    : <DashboardPage {...pageProps} />;
 }

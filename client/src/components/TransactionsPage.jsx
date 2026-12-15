@@ -48,7 +48,7 @@ function formatAmount(amountMinor) {
     .format(amountMinor / 100);
 }
 
-export default function TransactionsPage({ token, user, onSignOut }) {
+export default function TransactionsPage({ token, user, onSignOut, onNavigate }) {
   const [transactions, setTransactions] = useState([]);
   const [filters, setFilters] = useState({ type: '', category: '', fromDate: '', toDate: '' });
   const [form, setForm] = useState(emptyForm);
@@ -161,6 +161,10 @@ export default function TransactionsPage({ token, user, onSignOut }) {
           <span className="brand-mark" aria-hidden="true">F</span>
           <span>FinTrack</span>
         </a>
+        <nav className="app-navigation" aria-label="Main navigation">
+          <button className="nav-button" type="button" onClick={() => onNavigate('dashboard')}>Dashboard</button>
+          <button className="nav-button nav-button--active" type="button" aria-current="page">Transactions</button>
+        </nav>
         <div className="topbar-account">
           <span className="account-name">{user.name}</span>
           <button className="button button--quiet" type="button" onClick={onSignOut}>Sign out</button>

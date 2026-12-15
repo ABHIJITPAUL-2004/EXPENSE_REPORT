@@ -74,3 +74,8 @@ export function updateTransaction(token, transactionId, values) {
 export function deleteTransaction(token, transactionId) {
   return request(`/transactions/${encodeURIComponent(transactionId)}`, { token, method: 'DELETE' });
 }
+
+export function getDashboardSummary(token, month) {
+  const query = new URLSearchParams({ month });
+  return request(`/dashboard/summary?${query.toString()}`, { token });
+}

@@ -4,6 +4,7 @@ import helmet from 'helmet';
 import { getDatabaseName, getDatabaseStatus } from './config/database.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import authRoutes from './routes/authRoutes.js';
+import dashboardRoutes from './routes/dashboardRoutes.js';
 import transactionRoutes from './routes/transactionRoutes.js';
 
 const app = express();
@@ -15,6 +16,7 @@ app.use(express.json({ limit: '100kb' }));
 
 app.use('/api/auth', authRoutes);
 app.use('/api/transactions', transactionRoutes);
+app.use('/api/dashboard', dashboardRoutes);
 
 app.get('/api/health', (request, response) => {
   const database = getDatabaseStatus();

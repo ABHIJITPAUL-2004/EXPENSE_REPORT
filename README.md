@@ -4,7 +4,7 @@ FinTrack is a local personal finance management project built with React, Expres
 
 ## Current milestone
 
-Authentication, user management, and transaction management are implemented: account registration, login, JWT-protected profile retrieval, input validation, password hashing, authentication rate limits, and per-user income/expense records. Budgets and reports are not implemented.
+Authentication, user management, transaction management, and a monthly dashboard are implemented: account registration, login, JWT-protected profile retrieval, input validation, password hashing, authentication rate limits, per-user income/expense records, and financial summaries. Budgets and reports are not implemented.
 
 ## Requirements
 
@@ -83,10 +83,13 @@ Open <http://localhost:5173>. The API listens at <http://127.0.0.1:5000>.
 | GET | `/api/transactions` | List the authenticated user's transactions |
 | PATCH | `/api/transactions/:transactionId` | Edit an owned transaction |
 | DELETE | `/api/transactions/:transactionId` | Delete an owned transaction |
+| GET | `/api/dashboard/summary?month=YYYY-MM` | Get the authenticated user's monthly financial summary |
 
 Registration and login accept JSON. Registration requires `name`, `email`, and `password`; login requires `email` and `password`. Authenticated requests send `Authorization: Bearer <token>`. Email is trimmed and lowercased. Passwords are stored as bcrypt hashes. Access tokens use HS256, include issuer/audience checks, and expire after the configured interval.
 
 Transaction requests require a bearer token. Create requests accept `type` (`income` or `expense`), positive integer `amountMinor`, `category`, `date` (`YYYY-MM-DD`), and optional `description`. Amounts are represented in integer hundredths of a currency unit; the application does not yet store a currency code. Categories are Food & Dining, Transportation, Housing, Utilities, Healthcare, Shopping, Entertainment, Education, Salary, Freelance, Investment, Gifts, and Other. List filters are optional `type`, `category`, `fromDate`, and `toDate`; date bounds are inclusive. The server derives ownership exclusively from the JWT; owner IDs are not accepted in transaction input or filters.
+
+The dashboard summary endpoint requires a bearer token. `month` is optional, defaults to the current UTC month, and uses `YYYY-MM`. The response contains monthly income, expenses, net and transaction count; expense totals by category; and the five latest transactions for that user. Monthly totals are returned as integer minor-unit strings to preserve precision. The aggregation scopes records to the authenticated user's ID before computing any totals.
 
 ## Postman collection
 
@@ -101,6 +104,14 @@ npm run test:transactions
 ```
 
 The script covers authenticated CRUD, filters, validation, missing authentication, cross-user attempts, and direct MongoDB persistence. It deletes only its own temporary test transactions and users when it finishes.
+
+Run the dashboard aggregation integration checks from `server/` while the API and MongoDB are running:
+
+```powershell
+npm run test:dashboard
+```
+
+This script covers month validation and boundaries, monthly totals, category aggregation, recent transactions, empty months, authenticated-user isolation, and MongoDB persistence. It removes only its own test users and transactions afterward.
 
 ## MongoDB verification
 
@@ -117,6 +128,6 @@ mongosh 'mongodb://127.0.0.1:27017/fintrack_dev' --eval "db.users.find({}, {name
 - Transaction amounts use two decimal minor units but have no stored currency code or conversion support. Transaction history is currently unpaginated.
 - Authentication rate limits use an in-memory per-process store and reset when the API restarts.
 - The API binds to loopback for local development. It is not configured for deployment.
-- Budgets, reports, and dashboards remain for later milestones.
+- Budgets and reports remain for later milestones.
 
 Create a production frontend build with `npm run build` from `client/`.
